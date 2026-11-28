@@ -368,17 +368,6 @@ plutôt que le mot suivant.
 
 ## L'attention {#attention}
 
-::: {.callout-tip title="Suivez les couleurs"}
-Cette section introduit plusieurs notions qui s'emboîtent : des poids, une
-requête, une clé, une valeur, et la correction qu'elles produisent ensemble. La
-logique qui les relie est difficile à suivre sans repères. Toutes les figures
-gardent donc le même code de couleurs : la [**requête**]{style="color:#f59e0b"} en orange, la
-[**clé**]{style="color:#3b82f6"} en bleu, la [**valeur**]{style="color:#10b981"} en vert, la
-[**correction**]{style="color:#a855f7"}, le résultat de l'attention, en violet, et les **poids** en gris. Ces
-termes seront définis l'un après l'autre; d'une figure à l'autre, les couleurs
-montrent quel rôle joue chaque élément.
-:::
-
 Il reste le dernier défaut du bigramme : le contexte. Rappelons comment le
 [bigramme neuronal](s02.qmd#bigramme-neuronal) prédit : il prend le plongement
 du dernier mot, et sa couche de sortie en tire, par des logits et un softmax,
@@ -1157,10 +1146,12 @@ rôle :
   Seules les valeurs arrivent dans la correction : elles décident **quoi
   transmettre**.
 
-On retrouve le code de couleurs annoncé au début de la section : la requête
-en orange, la clé en bleu, la valeur en vert, et la correction, ajoutée au
-vecteur du mot qui regarde, en violet. Les poids, qui ne sont pas des vecteurs
-mais des proportions, sont en gris.
+Toutes les figures de cette section gardent le même code de couleurs : la
+[**requête**]{style="color:#f59e0b"} en orange, la [**clé**]{style="color:#3b82f6"}
+en bleu, la [**valeur**]{style="color:#10b981"} en vert, et la
+[**correction**]{style="color:#a855f7"}, ajoutée au vecteur du mot qui regarde,
+en violet. Les poids, qui ne sont pas des vecteurs mais des proportions, sont
+en gris.
 
 Pourquoi ne pas se passer de la clé, et comparer la requête directement aux
 valeurs? C'est possible, à condition que la valeur contienne aussi tout ce qui
