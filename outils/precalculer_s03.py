@@ -19,20 +19,20 @@ DEBUTS = [
     "Le chat dort sur le",
     "Le chat dort.",
     "La souris mange le",
-    "Le chat noir qui dormait sur le tapis s'est",
+    "Le chat noir qui dormait sur la chaise s'est",
     "La capitale du Canada est",
     "Quelle est la capitale du Canada?",
     "def moyenne(valeurs):\n    return",
 ]
 PHRASES = [
-    "Le chat noir qui dormait sur le tapis s'est réveillé.",
-    "Le chat noir qui dormait sur le tapis s'est réveillée.",
+    "Le chat noir qui dormait sur la chaise s'est réveillé.",
+    "Le chat noir qui dormait sur la chaise s'est réveillée.",
     "Les enfants que nous avons vus hier jouent dehors.",
     "Les enfants que nous avons vus hier joue dehors.",
     "le chien dort sur le fromage .",
     "le fromage dort .",
 ]
-PHRASE_ATTENTION = "Le chat noir qui dormait sur le tapis s'est réveillé."
+PHRASE_ATTENTION = "Le chat noir qui dormait sur la chaise s'est réveillé."
 N_MEILLEURS = 40
 N_SUITE = 40
 N_ECHANTILLONS = 3

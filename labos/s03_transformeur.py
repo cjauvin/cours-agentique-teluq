@@ -452,7 +452,7 @@ def _(F, math, modele, tok, torch):
 
 @app.cell(hide_code=True)
 def _(math, modele, perplexite, rapport, tok, torch, verifier):
-    _phrase = "Le chat noir qui dormait sur le tapis s'est réveillé."
+    _phrase = "Le chat noir qui dormait sur la chaise s'est réveillé."
 
     def _reference(texte):
         _ids = tok(texte, return_tensors="pt").input_ids
@@ -465,7 +465,7 @@ def _(math, modele, perplexite, rapport, tok, torch, verifier):
         verifier("l'accord correct est moins surprenant que l'erreur",
                  lambda: perplexite(_phrase) < perplexite(_phrase.replace("réveillé", "réveillée"))),
         verifier("une phrase vaut mieux que ses mots mélangés",
-                 lambda: perplexite(_phrase) < perplexite("tapis le s'est qui noir réveillé sur chat dormait Le.")),
+                 lambda: perplexite(_phrase) < perplexite("chaise la s'est qui noir réveillé sur chat dormait Le.")),
     ], titre="Tests — perplexite")
     return
 
@@ -501,7 +501,7 @@ def _(modele, tok, torch):
 
 @app.cell
 def _(score_precedent, torch):
-    TROUVER = "Le chat noir qui dormait sur le tapis s'est réveillé."
+    TROUVER = "Le chat noir qui dormait sur la chaise s'est réveillé."
     VERIFIER = [
         "Les enfants que nous avons vus hier jouent dehors.",
         "def moyenne(valeurs):\n    return sum(valeurs) / len(valeurs)",

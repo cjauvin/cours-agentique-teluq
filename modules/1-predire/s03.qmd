@@ -159,12 +159,13 @@ paramètres, pour y retrouver tout ce qu'on a construit depuis trois semaines.
 
 - expliquer comment un texte est découpé en jetons par l'algorithme BPE, et
   pourquoi ce découpage a des conséquences pratiques pour un agent;
-- expliquer le calcul de l'attention : pourquoi chaque jeton porte une
-  requête, une clé et une valeur, comment la phrase se compare à elle-même
+- expliquer le calcul de l'attention : comment elle ajoute au plongement de
+  chaque jeton une correction tirée du contexte, pourquoi chaque jeton porte
+  une requête, une clé et une valeur, comment la phrase se compare à elle-même
   (auto-attention, masque causal), et pourquoi elle a besoin d'une information
   de position;
 - décrire un transformeur : ses blocs, sa sortie et son entraînement;
-- lire les distributions, les surprises et les cartes d'attention d'un vrai
+- lire les distributions, les surprises et les motifs d'attention d'un vrai
   modèle;
 - distinguer un modèle de base d'un assistant, et dire ce qu'on gagne et ce
   qu'on perd par rapport au bigramme.
@@ -369,11 +370,11 @@ plutôt que le mot suivant.
 
 ::: {.callout-tip title="Suivez les couleurs"}
 Cette section introduit plusieurs notions qui s'emboîtent : des poids, une
-requête, une clé, une valeur, et le résultat qu'elles produisent ensemble. La
+requête, une clé, une valeur, et la correction qu'elles produisent ensemble. La
 logique qui les relie est difficile à suivre sans repères. Toutes les figures
 gardent donc le même code de couleurs : la [**requête**]{style="color:#f59e0b"} en orange, la
-[**clé**]{style="color:#3b82f6"} en bleu, la [**valeur**]{style="color:#10b981"} en vert, le
-[**résultat de l'attention**]{style="color:#a855f7"} en violet, et les **poids** en gris. Ces
+[**clé**]{style="color:#3b82f6"} en bleu, la [**valeur**]{style="color:#10b981"} en vert, la
+[**correction**]{style="color:#a855f7"}, le résultat de l'attention, en violet, et les **poids** en gris. Ces
 termes seront définis l'un après l'autre; d'une figure à l'autre, les couleurs
 montrent quel rôle joue chaque élément.
 :::
@@ -381,12 +382,24 @@ montrent quel rôle joue chaque élément.
 Il reste le dernier défaut du bigramme : le contexte. Rappelons comment le
 [bigramme neuronal](s02.qmd#bigramme-neuronal) prédit : il prend le plongement
 du dernier mot, et sa couche de sortie en tire, par des logits et un softmax,
-une distribution sur le mot suivant. Tout passe par ce seul vecteur. Or, pour
-prédire la suite de « Le chat noir qui dormait sur le tapis s'est … », il faut
-savoir que le sujet est « chat », loin derrière, pour accorder le participe :
-« réveillé », et non « réveillée ». Le plongement de « s'est », lui, est le même
-dans toutes les phrases : il ne sait rien du chat, et la sortie ne peut
-qu'hésiter.
+une distribution sur le mot suivant. Tout passe par ce seul vecteur. Or,
+après « Le chat noir qui dormait sur la chaise s'est … », faut-il écrire
+« réveillé » ou « réveillée »? La réponse est loin : c'est « chat », le sujet,
+masculin, qui impose l'accord. Le piège est que le nom le plus proche,
+« chaise », est féminin : qui se fierait aux mots voisins écrirait
+« réveillée ». Le plongement de « s'est », lui, est le même dans toutes les
+phrases : il ne sait rien de ce chat, et la sortie ne peut qu'hésiter.
+(D'autres mots du contexte comptent aussi : « dormait », par exemple, rend
+« réveillé » plus probable qu'« assis ». Nous y reviendrons avec les
+[têtes](#tetes).)
+
+Le problème dépasse « s'est ». Le [plongement](s02.qmd#plongements) d'un mot
+est lu dans une table, la même pour toutes les phrases. « avocat » a donc le
+même vecteur dans « Le juge écoute l'avocat » et dans « Elle a mangé un
+avocat », alors qu'il désigne une personne dans un cas, un fruit dans l'autre.
+On peut imaginer, dans l'espace des plongements, une direction pour chacun de
+ses sens : c'est le contexte qui devrait pousser le vecteur vers la bonne. De
+même, c'est le contexte qui dit à « s'est » quel est son sujet.
 
 Le n-gramme répondait en allongeant son contexte, mais on a vu à la
 [semaine 1](s01.qmd#parcimonie) que chaque mot de contexte ajouté multiplie le
@@ -399,7 +412,7 @@ oppose les deux approches.
 
 ```{=html}
 <svg class="figure-fenetre" viewBox="0 0 720 335" role="img"
-     aria-label="Deux façons de voir le contexte de « Le chat noir qui dormait sur le tapis s'est … ». En haut, un n-gramme ne voit que les n moins 1 mots précédents : il faut n = 9 pour atteindre « chat », avec un nombre astronomique de paramètres. En bas, l'attention relie « s'est » à tous les mots précédents, avec le plus gros poids, 58 %, sur « chat », sans paramètre de plus."
+     aria-label="Deux façons de voir le contexte de « Le chat noir qui dormait sur la chaise s'est … ». En haut, un n-gramme ne voit que les n moins 1 mots précédents : il faut n = 9 pour atteindre « chat », avec un nombre astronomique de paramètres. En bas, l'attention relie « s'est » à tous les mots précédents, sans paramètre de plus. Le plus gros poids va à « chat », le sujet (60 %); les autres mots en reçoivent peu, « Le » 10 %, « dormait » 8 %, « chaise » 6 %."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <defs><marker id="fleche-fen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
   <g fill="currentColor" stroke="currentColor">
@@ -414,35 +427,35 @@ oppose les deux approches.
     <text id='f1-m3' x='253' y='100' text-anchor='middle' stroke='none' font-size='16' >qui</text>
     <text id='f1-m4' x='324' y='100' text-anchor='middle' stroke='none' font-size='16' >dormait</text>
     <text id='f1-m5' x='395' y='100' text-anchor='middle' stroke='none' font-size='16' >sur</text>
-    <text id='f1-m6' x='466' y='100' text-anchor='middle' stroke='none' font-size='16' >le</text>
-    <text id='f1-m7' x='537' y='100' text-anchor='middle' stroke='none' font-size='16' >tapis</text>
+    <text id='f1-m6' x='466' y='100' text-anchor='middle' stroke='none' font-size='16' >la</text>
+    <text id='f1-m7' x='537' y='100' text-anchor='middle' stroke='none' font-size='16' >chaise</text>
     <text id='f1-m8' x='608' y='100' text-anchor='middle' stroke='none' font-size='16' >s&#39;est</text>
     <text x='679' y='100' text-anchor='middle' stroke='none' font-size='16' font-weight='bold'>?</text>
     <text id='f1-msg' x='16' y='136' stroke='none' font-size='14'></text>
     <line x1='16' y1='152' x2='704' y2='152' stroke-width='1' opacity='0.2'/>
     <text x='16' y='178' stroke='none' font-size='15' font-weight='600'>attention</text>
     <text x='104' y='178' stroke='none' font-size='14' opacity='0.8'>tous les mots précédents, et autant de paramètres pour 10 mots que pour 10 000</text>
-    <path d='M608,300 Q324.0,112 40,300' fill='none' stroke-linecap='round' stroke-width='1.4' stroke-opacity='0.22'/>
-    <path d='M608,300 Q359.5,132 111,300' fill='none' stroke-linecap='round' stroke-width='6.8' stroke-opacity='0.55'/>
-    <text x='359.5' y='211' text-anchor='middle' stroke='none' font-size='12'>58 %</text>
-    <path d='M608,300 Q395.0,152 182,300' fill='none' stroke-linecap='round' stroke-width='1.7' stroke-opacity='0.24'/>
-    <text x='395.0' y='221' text-anchor='middle' stroke='none' font-size='12'>7 %</text>
-    <path d='M608,300 Q430.5,172 253,300' fill='none' stroke-linecap='round' stroke-width='1.5' stroke-opacity='0.23'/>
-    <text x='430.5' y='231' text-anchor='middle' stroke='none' font-size='12'>5 %</text>
-    <path d='M608,300 Q466.0,192 324,300' fill='none' stroke-linecap='round' stroke-width='1.9' stroke-opacity='0.25'/>
-    <text x='466.0' y='241' text-anchor='middle' stroke='none' font-size='12'>9 %</text>
+    <path d='M608,300 Q324.0,112 40,300' fill='none' stroke-linecap='round' stroke-width='2.0' stroke-opacity='0.26'/>
+    <text x='324.0' y='201' text-anchor='middle' stroke='none' font-size='12'>10 %</text>
+    <path d='M608,300 Q359.5,132 111,300' fill='none' stroke-linecap='round' stroke-width='7.0' stroke-opacity='0.56'/>
+    <text x='359.5' y='211' text-anchor='middle' stroke='none' font-size='12'>60 %</text>
+    <path d='M608,300 Q395.0,152 182,300' fill='none' stroke-linecap='round' stroke-width='1.6' stroke-opacity='0.24'/>
+    <text x='395.0' y='221' text-anchor='middle' stroke='none' font-size='12'>6 %</text>
+    <path d='M608,300 Q430.5,172 253,300' fill='none' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.22'/>
+    <path d='M608,300 Q466.0,192 324,300' fill='none' stroke-linecap='round' stroke-width='1.8' stroke-opacity='0.25'/>
+    <text x='466.0' y='241' text-anchor='middle' stroke='none' font-size='12'>8 %</text>
     <path d='M608,300 Q501.5,212 395,300' fill='none' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.22'/>
     <path d='M608,300 Q537.0,232 466,300' fill='none' stroke-linecap='round' stroke-width='1.4' stroke-opacity='0.22'/>
-    <path d='M608,300 Q572.5,252 537,300' fill='none' stroke-linecap='round' stroke-width='2.0' stroke-opacity='0.26'/>
-    <text x='572.5' y='271' text-anchor='middle' stroke='none' font-size='12'>10 %</text>
+    <path d='M608,300 Q572.5,252 537,300' fill='none' stroke-linecap='round' stroke-width='1.6' stroke-opacity='0.24'/>
+    <text x='572.5' y='271' text-anchor='middle' stroke='none' font-size='12'>6 %</text>
     <text x='40' y='318' text-anchor='middle' stroke='none' font-size='16' >Le</text>
     <text x='111' y='318' text-anchor='middle' stroke='none' font-size='16' font-weight='bold'>chat</text>
     <text x='182' y='318' text-anchor='middle' stroke='none' font-size='16' >noir</text>
     <text x='253' y='318' text-anchor='middle' stroke='none' font-size='16' >qui</text>
     <text x='324' y='318' text-anchor='middle' stroke='none' font-size='16' >dormait</text>
     <text x='395' y='318' text-anchor='middle' stroke='none' font-size='16' >sur</text>
-    <text x='466' y='318' text-anchor='middle' stroke='none' font-size='16' >le</text>
-    <text x='537' y='318' text-anchor='middle' stroke='none' font-size='16' >tapis</text>
+    <text x='466' y='318' text-anchor='middle' stroke='none' font-size='16' >la</text>
+    <text x='537' y='318' text-anchor='middle' stroke='none' font-size='16' >chaise</text>
     <text x='608' y='318' text-anchor='middle' stroke='none' font-size='16' fill='#f59e0b' font-weight='bold'>s&#39;est</text>
     <text x='679' y='318' text-anchor='middle' stroke='none' font-size='16' font-weight='bold'>?</text>
     <line x1='634' y1='95' x2='667' y2='95' stroke-width='1.3' marker-end='url(#fleche-fen)'/>
@@ -506,7 +519,9 @@ oppose les deux approches.
       msg.textContent = "« chat » est enfin visible, au prix d'un nombre astronomique de paramètres.";
       msg.setAttribute("font-weight", "bold");
     } else {
-      msg.textContent = "« chat » est hors de la fenêtre : impossible de savoir qu'il faut accorder au masculin.";
+      msg.textContent = debut <= 7
+        ? "« chat » est hors de la fenêtre, mais pas « chaise » : le n-gramme pencherait pour « réveillée »."
+        : "« chat » est hors de la fenêtre : impossible de savoir qu'il faut accorder au masculin.";
       msg.setAttribute("font-weight", "normal");
     }
   };
@@ -521,23 +536,71 @@ $n - 1$ mots qui précèdent. Faites glisser $n$ (souligné) : pour atteindre
 « chat », il faut $n = 9$, et le nombre de paramètres devient astronomique
 (avec $V = 50\,000$ mots, comme à la [semaine 1](s01.qmd#parcimonie)). En bas,
 l'attention relie « s'est » à tous les mots précédents, sans aucun paramètre de
-plus. Ses poids, choisis ici pour l'illustration, donnent à « chat » la plus
-grosse part.
+plus. Ses poids, choisis ici pour l'illustration, vont surtout au mot qui
+compte pour l'accord : « chat », le sujet. « chaise », pourtant plus proche,
+reçoit peu.
 :::
 
+### L'attention en vidéo {#video}
+
+L'explication de l'attention la plus claire que nous connaissions est une vidéo
+de Grant Sanderson, de la chaîne 3Blue1Brown [@sanderson2024attention].
+Regardez-la avant de poursuivre : elle dure 26 minutes et existe en français.
+L'original est en anglais, mais le lecteur offre une piste audio doublée en
+français; si la vidéo démarre en anglais, choisissez-la dans les paramètres du
+lecteur (roue dentée ⚙, puis « Piste audio », puis « Français »). Des
+sous-titres français sont aussi offerts (bouton « CC »). La suite de cette section en
+reprend les étapes, sur notre phrase, avec des figures à manipuler.
+
+```{=html}
+<div class="video-cours">
+  <iframe src="https://www.youtube-nocookie.com/embed/eMlx5fFNoYc?cc_load_policy=1&amp;cc_lang_pref=fr&amp;hl=fr&amp;rel=0"
+          title="3Blue1Brown : Attention in transformers, step-by-step"
+          loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
+          allow="encrypted-media; picture-in-picture; fullscreen"
+          allowfullscreen></iframe>
+</div>
+```
+
+Le tableau suivant met chaque étape de la vidéo en regard de la section qui la
+reprend ici; cliquez un moment pour ouvrir la vidéo à cet endroit.
+
+| Dans la vidéo | Moment | Dans ce texte |
+|---|---|---|
+| Un mot, plusieurs sens; seul le dernier vecteur sert à prédire | [2:00](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=120s) | [L'attention](#attention), [Une correction ajoutée au vecteur](#correction) |
+| La requête : la question que pose chaque mot | [6:14](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=374s) | [La requête et la clé](#requete-cle) |
+| La clé, le produit scalaire, le softmax | [7:47](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=467s) | [D'où viennent les poids?](#poids), [La requête et la clé](#requete-cle), [case par case](#calcul) |
+| Tous les mots à la fois, le masque | [11:09](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=669s) | [L'auto-attention](#auto-attention) |
+| La taille du tableau, au carré du contexte | [12:45](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=765s) | [Le prix de l'attention](#prix) |
+| La valeur, la correction ajoutée au vecteur | [13:40](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=820s) | [Une moyenne pondérée](#moyenne), [La valeur](#valeur) |
+| Les matrices d'une tête et leurs paramètres | [15:44](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=944s) | [D'où viennent la requête, la clé et la valeur?](#matrices) |
+| L'attention croisée | [18:30](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=1110s) | [L'attention entre deux phrases](#attention-croisee) |
+| Plusieurs têtes en parallèle | [19:40](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=1180s) | [Plusieurs têtes](#tetes) |
+| Des blocs empilés | [23:28](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=1408s) | [Le transformeur](#transformeur) |
+
+La vidéo et ce texte décrivent le même mécanisme sur des exemples différents.
+Dans la vidéo, le nom « creature » s'enrichit du sens de ses adjectifs, « fluffy »
+et « blue » (duveteuse et bleue); ici, « s'est » s'enrichit de ce que dit son
+sujet, « chat », et sait alors qu'il doit s'accorder au masculin. Là où la vidéo présente une chose autrement que nous, nous le
+signalons au moment où la question se pose.
+
+### Une correction ajoutée au vecteur {#correction}
+
 L'idée de l'**attention** est de garder la sortie du bigramme telle quelle, mais
-de changer ce qu'on lui donne. Avant de prédire, on remplace le plongement de
-« s'est » par un nouveau vecteur, enrichi de ce qui compte dans son contexte.
-Si ce vecteur sait que le sujet est masculin, la même couche de sortie peut
-choisir « réveillé » (figure [-@fig-enrichir]).
+de changer ce qu'on lui donne. Le plongement de « s'est » est le même dans
+toutes les phrases; avant de prédire, on lui **ajoute** une **correction**
+tirée du contexte, un vecteur qui le déplace vers ce que « s'est » veut dire
+dans cette phrase-ci. Si le vecteur obtenu sait (encode) que le sujet est
+masculin, la même couche de sortie peut choisir « réveillé » plutôt que
+« réveillée » (figure [-@fig-enrichir]).
 
 <!-- figure : enrichir -->
 
 ::: {#fig-enrichir}
 
 ```{=html}
-<svg class="figure-enrichir" viewBox="0 0 720 286" role="img"
-     aria-label="Où l'attention s'insère. En haut, le bigramme neuronal de la semaine 2 : le plongement de « s'est » va directement à la sortie, et comme il ne sait rien du chat, la sortie hésite entre réveillé et réveillée, 50 % chacun. En bas, l'attention s'insère avant la même sortie : elle lit le contexte, surtout « chat », et fabrique un nouveau vecteur de « s'est », en violet, qui sait que le sujet est masculin. La sortie choisit alors réveillé, à 92 %."
+<svg class="figure-enrichir" viewBox="0 0 720 322" role="img"
+     aria-label="Où l'attention s'insère. En haut, le bigramme neuronal de la semaine 2 : le plongement de « s'est » va directement à la sortie, et comme il ne sait rien du chat, la sortie hésite entre réveillé et réveillée, 50 % chacun. En bas, l'attention s'insère avant la même sortie : elle lit le contexte, surtout « chat », le sujet, et en tire une correction, en violet, qui sait que le sujet est masculin. Cette correction s'ajoute au plongement de « s'est », qui est gardé. La sortie choisit alors réveillé, à 92 %."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <defs><marker id="fleche-enr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
   <g fill="currentColor" stroke="currentColor">
@@ -556,36 +619,41 @@ choisir « réveillé » (figure [-@fig-enrichir]).
     <text x='618' y='88' stroke='none' font-size='13'>réveillée</text>
     <text x='710' y='88' text-anchor='end' stroke='none' font-size='13'>50 %</text>
     <line x1='16' y1='122' x2='704' y2='122' stroke-width='1' opacity='0.15'/>
-    <text x='16' y='148' stroke='none' font-size='14' font-weight='600'>avec l'attention : on prédit à partir d'un vecteur enrichi du contexte</text>
-    <line x1='70' y1='185' x2='224.6' y2='214.0' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.17'/>
+    <text x='16' y='148' stroke='none' font-size='14' font-weight='600'>avec l'attention : on ajoute au plongement une correction tirée du contexte</text>
+    <line x1='70' y1='185' x2='208.6' y2='214.0' stroke-linecap='round' stroke-width='2.0' stroke-opacity='0.22'/>
     <text x='70' y='180' text-anchor='middle' stroke='none' font-size='13'>Le</text>
-    <line x1='120' y1='185' x2='228.6' y2='214.0' stroke-linecap='round' stroke-width='5.6' stroke-opacity='0.50'/>
+    <line x1='120' y1='185' x2='212.6' y2='214.0' stroke-linecap='round' stroke-width='7.0' stroke-opacity='0.57'/>
     <text x='120' y='180' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>chat</text>
-    <line x1='170' y1='185' x2='232.6' y2='214.0' stroke-linecap='round' stroke-width='1.6' stroke-opacity='0.19'/>
+    <line x1='170' y1='185' x2='216.6' y2='214.0' stroke-linecap='round' stroke-width='1.6' stroke-opacity='0.19'/>
     <text x='170' y='180' text-anchor='middle' stroke='none' font-size='13'>noir</text>
-    <line x1='220' y1='185' x2='236.6' y2='214.0' stroke-linecap='round' stroke-width='1.4' stroke-opacity='0.18'/>
+    <line x1='220' y1='185' x2='220.6' y2='214.0' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.17'/>
     <text x='220' y='180' text-anchor='middle' stroke='none' font-size='13'>qui</text>
-    <line x1='270' y1='185' x2='240.6' y2='214.0' stroke-linecap='round' stroke-width='1.7' stroke-opacity='0.20'/>
+    <line x1='270' y1='185' x2='224.6' y2='214.0' stroke-linecap='round' stroke-width='1.8' stroke-opacity='0.21'/>
     <text x='270' y='180' text-anchor='middle' stroke='none' font-size='13'>dormait</text>
-    <line x1='320' y1='185' x2='244.6' y2='214.0' stroke-linecap='round' stroke-width='1.2' stroke-opacity='0.17'/>
+    <line x1='320' y1='185' x2='228.6' y2='214.0' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.17'/>
     <text x='320' y='180' text-anchor='middle' stroke='none' font-size='13'>sur</text>
-    <line x1='370' y1='185' x2='248.6' y2='214.0' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.17'/>
-    <text x='370' y='180' text-anchor='middle' stroke='none' font-size='13'>le</text>
-    <line x1='420' y1='185' x2='252.6' y2='214.0' stroke-linecap='round' stroke-width='1.8' stroke-opacity='0.21'/>
-    <text x='420' y='180' text-anchor='middle' stroke='none' font-size='13'>tapis</text>
+    <line x1='370' y1='185' x2='232.6' y2='214.0' stroke-linecap='round' stroke-width='1.4' stroke-opacity='0.18'/>
+    <text x='370' y='180' text-anchor='middle' stroke='none' font-size='13'>la</text>
+    <line x1='420' y1='185' x2='236.6' y2='214.0' stroke-linecap='round' stroke-width='1.6' stroke-opacity='0.19'/>
+    <text x='420' y='180' text-anchor='middle' stroke='none' font-size='13'>chaise</text>
     <rect x='16' y='214.0' width='136' height='44' rx='7' fill='none' stroke-width='1.6'/>
     <text x='84.0' y='233.0' text-anchor='middle' stroke='none' font-size='13'>plongement</text>
     <text x='84.0' y='249.0' text-anchor='middle' stroke='none' font-size='13'>de « s&#39;est »</text>
-    <line x1='152' y1='236' x2='184' y2='236' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
-    <rect x='186' y='214.0' width='104' height='44' rx='7' fill='currentColor' fill-opacity='0.06' stroke-width='1.6'/>
-    <text x='238.0' y='241.0' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>attention</text>
-    <text x='238.0' y='274.0' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>lit le contexte</text>
-    <line x1='290' y1='236' x2='328' y2='236' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
-    <rect x='330' y='214.0' width='128' height='44' rx='7' fill='#a855f7' fill-opacity='0.18' stroke='#a855f7' stroke-width='1.6'/>
-    <text x='394.0' y='233.0' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>nouveau vecteur</text>
-    <text x='394.0' y='249.0' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>de « s&#39;est »</text>
-    <text x='394.0' y='274.0' text-anchor='middle' stroke='none' font-size='12' fill='#a855f7'>sait que le sujet est masculin</text>
-    <line x1='458' y1='236' x2='498' y2='236' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
+    <line x1='152' y1='236' x2='168' y2='236' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
+    <rect x='170' y='214.0' width='104' height='44' rx='7' fill='currentColor' fill-opacity='0.06' stroke-width='1.6'/>
+    <text x='222.0' y='241.0' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>attention</text>
+    <text x='222.0' y='274.0' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>lit le contexte</text>
+    <line x1='274' y1='236' x2='294' y2='236' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
+    <rect x='296' y='214.0' width='116' height='44' rx='7' fill='#a855f7' fill-opacity='0.18' stroke='#a855f7' stroke-width='1.6'/>
+    <text x='354.0' y='233.0' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>correction</text>
+    <text x='354.0' y='249.0' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>pour « s&#39;est »</text>
+    <text x='354.0' y='274.0' text-anchor='middle' stroke='none' font-size='12' fill='#a855f7'>le sujet est masculin</text>
+    <line x1='412' y1='236' x2='433' y2='236' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
+    <circle cx='447' cy='236' r='12' fill='none' stroke-width='1.6'/>
+    <text x='447' y='241.5' text-anchor='middle' stroke='none' font-size='17' font-weight='bold'>+</text>
+    <path d='M84,258 V296 H447 V250' fill='none' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
+    <text x='265' y='314' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>le plongement est gardé : la correction s&#39;y ajoute</text>
+    <line x1='459' y1='236' x2='498' y2='236' stroke-width='1.5' marker-end='url(#fleche-enr)'/>
     <rect x='500' y='214.0' width='104' height='44' rx='7' fill='none' stroke-width='1.6'/>
     <text x='552.0' y='233.0' text-anchor='middle' stroke='none' font-size='13'>la même</text>
     <text x='552.0' y='249.0' text-anchor='middle' stroke='none' font-size='13'>sortie</text>
@@ -602,25 +670,58 @@ Où l'attention s'insère. En haut, le
 [bigramme neuronal](s02.qmd#bigramme-neuronal) : la sortie ne reçoit que le
 plongement de « s'est », le même dans toutes les phrases, et ne peut
 qu'hésiter. En bas, l'attention s'insère juste avant la même sortie : elle lit
-le contexte (les poids, en gris, donnent la plus grosse part à « chat ») et
-remplace le plongement par un nouveau vecteur, le résultat de l'attention (en
-violet). Ce vecteur sait que le sujet est masculin : la sortie choisit
-« réveillé ». Les probabilités, limitées à ces deux mots, sont choisies pour
-l'illustration.
+le contexte (les poids, en gris, vont surtout à « chat », le sujet) et
+en tire une correction, le résultat de l'attention (en violet), qui s'ajoute
+au plongement (le « + ») : le plongement n'est pas remplacé, il est enrichi. Le
+vecteur obtenu sait que le sujet est masculin : la sortie choisit
+« réveillé ». Les probabilités, limitées à ces deux mots, sont choisies
+pour l'illustration.
 :::
 
-Comment fabriquer ce nouveau vecteur? Le plus simple est une moyenne.
-L'attention calcule une distribution sur les jetons qui précèdent (des poids
-positifs qui somment à 1), puis fait la moyenne de leurs vecteurs selon ces
-poids. Si « chat » reçoit une bonne part du poids, le nouveau vecteur de
-« s'est » reçoit une bonne part de celui de « chat », comme le montre la
-figure [-@fig-moyenne].
+L'attention corrige ainsi le vecteur de chaque mot, pas seulement celui de
+« s'est » : celui d'« avocat » est poussé vers le juriste ou vers le fruit,
+selon la phrase. Mais quand le modèle écrit la suite d'un texte, c'est du
+vecteur du dernier mot seulement qu'il prédit le jeton suivant. Si l'on donnait
+à un modèle tout un roman policier, jusqu'à « Le meurtrier était donc… », le
+vecteur de « donc » devrait avoir recueilli, pour prédire le nom qui suit,
+tout ce qui compte dans le roman. Nous suivrons donc d'abord le dernier mot,
+« s'est »; nous verrons plus loin, avec l'[auto-attention](#auto-attention),
+pourquoi tous les autres ont aussi besoin de leur correction.
+
+### Une moyenne pondérée {#moyenne}
+
+Comment fabriquer cette correction? Le plus simple est une **moyenne
+pondérée** (*weighted average*). Dans une moyenne ordinaire, chaque élément
+compte autant; dans une moyenne pondérée, chacun compte selon son poids. C'est
+le calcul d'une note finale où l'examen vaut 60 % et les travaux 40 % : on
+multiplie chaque note par son poids, puis on additionne.
+
+L'attention fait la même chose, avec des vecteurs. Elle donne d'abord un poids à
+chaque jeton du contexte, « s'est » compris, selon son importance pour la
+suite : des poids positifs dont le total fait 100 %, autrement dit une
+[distribution](s01.qmd#distribution). Elle multiplie ensuite le vecteur de
+chaque jeton par son poids, et additionne le tout. En se limitant, comme la
+figure [-@fig-moyenne], à cinq mots du contexte :
+
+$$
+\begin{aligned}
+&\text{correction pour « s'est »} \\
+&\quad = 65\,\% \times \text{chat} + 10\,\% \times \text{dormait} + 10\,\% \times \text{chaise} \\
+&\quad\quad + 10\,\% \times \text{s'est} + 5\,\% \times \text{noir}
+\end{aligned}
+$$
+
+Le résultat est fait pour l'essentiel de « chat », qui pèse 65 %; les autres
+mots y comptent peu, mais y laissent chacun leur trace. Le poids décide donc
+combien chaque mot contribue à la correction : un mot à 0 % n'y laisse
+aucune trace, et des poids tous égaux redonnent la moyenne ordinaire. La
+figure [-@fig-moyenne] montre ce calcul, et permet de changer les poids.
 
 ::: {#fig-moyenne}
 
 ```{=html}
 <svg class="figure-moyenne" viewBox="0 0 720 345" role="img"
-     aria-label="La moyenne pondérée. À gauche, les poids que « s'est » accorde à chat, noir, dormait, tapis et à lui-même, qui totalisent 100 %. À droite, un vecteur par mot, et en violet leur moyenne pondérée, le nouveau vecteur de « s'est », tirée vers « chat », qui a le plus gros poids."
+     aria-label="La moyenne pondérée. À gauche, les poids que « s'est » accorde à chat, noir, dormait, chaise et à lui-même, qui totalisent 100 %. À droite, un vecteur par mot, et en violet leur moyenne pondérée, la correction pour « s'est », tirée surtout vers « chat », qui a le plus gros poids."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <defs>
     <marker id="fleche-moy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
@@ -640,7 +741,7 @@ figure [-@fig-moyenne].
     <rect id='f2-piste2' class='piste-poids' x='105' y='159' width='190' height='22' rx='3' fill='currentColor' fill-opacity='0.08' stroke='none' style='cursor:ew-resize;touch-action:none' tabindex='0'/>
     <rect id='f2-barre2' x='105' y='159' height='22' rx='3' fill='currentColor' fill-opacity='0.55' stroke='none' pointer-events='none'/>
     <text id='f2-pct2' x='303' y='175' stroke='none' font-size='14'></text>
-    <text x='95' y='221' text-anchor='end' stroke='none' font-size='15'>tapis</text>
+    <text x='95' y='221' text-anchor='end' stroke='none' font-size='15'>chaise</text>
     <rect id='f2-piste3' class='piste-poids' x='105' y='205' width='190' height='22' rx='3' fill='currentColor' fill-opacity='0.08' stroke='none' style='cursor:ew-resize;touch-action:none' tabindex='0'/>
     <rect id='f2-barre3' x='105' y='205' height='22' rx='3' fill='currentColor' fill-opacity='0.55' stroke='none' pointer-events='none'/>
     <text id='f2-pct3' x='303' y='221' stroke='none' font-size='14'></text>
@@ -659,12 +760,12 @@ figure [-@fig-moyenne].
     <line id='f2-v2' x1='535' y1='165' x2='568.6' y2='58.6' stroke-width='1.6' marker-end='url(#fleche-moy)'/>
     <text id='f2-l2' x='573.4' y='48.4' text-anchor='start' stroke='none' font-size='14'>dormait</text>
     <line id='f2-v3' x1='535' y1='165' x2='641.4' y2='209.8' stroke-width='1.6' marker-end='url(#fleche-moy)'/>
-    <text id='f2-l3' x='656.6' y='221.2' text-anchor='start' stroke='none' font-size='14'>tapis</text>
+    <text id='f2-l3' x='656.6' y='221.2' text-anchor='start' stroke='none' font-size='14'>chaise</text>
     <line id='f2-v4' x1='535' y1='165' x2='596.6' y2='131.4' stroke-width='1.6' marker-end='url(#fleche-moy)'/>
     <text id='f2-l4' x='605.4' y='131.6' text-anchor='start' stroke='none' font-size='14'>s&#39;est</text>
     <line id='f2-res' x1='535' y1='165' stroke='#a855f7' stroke-width='3.5' marker-end='url(#fleche-moy-violet)'/>
     <circle id='f2-pt' r='4' fill='#a855f7' stroke='none'/>
-    <text id='f2-nom' stroke='none' font-size='13' font-weight='bold' fill='#a855f7'>nouveau « s&#39;est »</text>
+    <text id='f2-nom' stroke='none' font-size='13' font-weight='bold' fill='#a855f7'>correction</text>
     <text id='f2-formule' x='16' y='330' stroke='none' font-size='13'></text>
   </g>
 </svg>
@@ -678,9 +779,9 @@ figure [-@fig-moyenne].
   const fmt = (v, d = 2) => v.toFixed(d).replace(".", ",");
   const fig = document.querySelector("svg.figure-moyenne");
   const $ = id => fig.querySelector("#" + id);
-  const MOTS = ['chat', 'noir', 'dormait', 'tapis', "s'est"];
+  const MOTS = ['chat', 'noir', 'dormait', 'chaise', "s'est"];
   const V = [[-0.85, 0.55], [-0.5, -0.8], [0.3, 0.95], [0.95, -0.4], [0.55, 0.3]];
-  const DEPART = [0.55, 0.1, 0.15, 0.1, 0.1];
+  const DEPART = [0.65, 0.05, 0.1, 0.1, 0.1];
   const [XB, LB, CX, CY, ECH] = [105, 190, 535, 165, 112];
   let w = [...DEPART];
   // Fixe le poids du mot i; les autres s'ajustent pour que le total reste 1.
@@ -710,7 +811,7 @@ figure [-@fig-moyenne].
     nom.setAttribute("x", (x + 14 * dx / n + (dx < 0 ? -4 : 4)).toFixed(1));
     nom.setAttribute("y", (y + 14 * dy / n + 4).toFixed(1));
     nom.setAttribute("text-anchor", dx < 0 ? "end" : "start");
-    $("f2-formule").textContent = "nouveau vecteur de « s'est » = "
+    $("f2-formule").textContent = "correction pour « s'est » = "
       + w.map((p, i) => `${fmt(p)} × ${MOTS[i]}`).join(" + ");
   };
   w.forEach((_, i) => {
@@ -742,25 +843,29 @@ figure [-@fig-moyenne].
 </script>
 ```
 
-La moyenne pondérée. À gauche, les poids que « s'est » accorde à chaque mot de
-son contexte, lui-même compris : une distribution, dont le total fait toujours
-100 %. Faites glisser une barre (ou utilisez les flèches du clavier) : les
+La moyenne pondérée. À gauche, les poids que « s'est » accorde à cinq mots de
+son contexte, lui-même compris (les autres sont omis pour alléger la figure) :
+une distribution, dont le total fait toujours 100 %. Faites glisser une barre (ou utilisez les flèches du clavier) : les
 autres s'ajustent. À droite, chaque mot est un vecteur, comme les plongements de
 la [semaine 2](s02.qmd#plongements), et la flèche violette est leur moyenne
-pondérée par ces poids : le résultat de l'attention, le nouveau vecteur de
-« s'est ». Tout le poids sur un mot, et elle se confond avec lui; des poids égaux, et elle tombe au centre. Les
+pondérée par ces poids : le résultat de l'attention, la correction qui
+s'ajoutera au plongement de « s'est ». Tout le poids sur un mot, et elle se confond avec lui; des poids égaux, et elle tombe au centre. Les
 vecteurs sont choisis pour l'illustration.
 :::
 
-C'est cette flèche violette, et non plus le plongement de « s'est », que
-recevra la sortie. Mais la figure [-@fig-moyenne] laisse deux questions
-ouvertes : d'où viennent les poids, et quels vecteurs faut-il moyenner? Les
-deux sections qui suivent y répondent, l'une après l'autre.
+C'est cette flèche violette, ajoutée au plongement de « s'est », que recevra
+la sortie. Dans la figure [-@fig-moyenne], deux choix restent cependant
+naïfs. Les poids, c'est vous qui les fixiez : il faut que le modèle les
+calcule lui-même. Et les vecteurs moyennés sont les plongements des mots
+eux-mêmes : est-ce bien ce qu'il faut transmettre à « s'est »? La suite
+répond dans cet ordre : les poids viendront de la
+[requête et de la clé](#requete-cle), et les vecteurs moyennés ne seront plus
+les plongements, mais les [valeurs](#valeur).
 
 ### D'où viennent les poids? {#poids}
 
-Dans la figure [-@fig-moyenne], c'est vous qui fixiez les poids. Un modèle doit
-les calculer lui-même, pour n'importe quelle phrase, à partir de la seule chose
+Commençons par les poids. Le modèle doit les calculer lui-même, pour
+n'importe quelle phrase, à partir de la seule chose
 dont il dispose : les vecteurs des jetons. Il lui faut, pour chaque paire de
 jetons, un **score** qui dise à quel point le second intéresse le premier;
 un softmax, celui de la sortie du
@@ -774,172 +879,49 @@ $x_i \cdot x_j$, mesure justement leur ressemblance. Cette attention-là ne
 demande aucun paramètre, mais elle échoue, pour deux raisons. D'abord, le mot
 qui ressemble le plus à « s'est », c'est presque toujours « s'est » lui-même :
 chaque jeton se lirait surtout lui-même. Ensuite, et surtout, ce que cherche
-« s'est », ce n'est pas un mot qui lui ressemble : c'est son sujet, un nom, pas
-un verbe. **Ce qu'un mot cherche n'est pas ce qu'il est.**
+« s'est », ce n'est pas un mot qui lui ressemble : c'est son sujet, un nom,
+qui n'a rien d'un verbe. **Ce qu'un mot cherche n'est pas ce qu'il est.**
 
 ### La requête et la clé {#requete-cle}
 
-Pensez à une bibliothèque. Vous y cherchez un livre sur les chats : c'est votre
-**requête** (*query*). Vous ne la comparez ni à vous-même ni au contenu des
-livres : vous la comparez aux étiquettes collées au dos, qui disent de quoi
-chaque livre parle. Ce sont les **clés** (*keys*). La requête décrit ce que
-vous cherchez, la clé décrit ce que le livre offre, et elles sont rédigées
-pour se correspondre, sans que vous ressembliez au livre. Une fois le livre
-trouvé, enfin, vous n'emportez pas son étiquette, mais son contenu : ce sera la
-**valeur** (*value*), à la [section suivante](#valeur). La figure
-[-@fig-bibliotheque] réunit les trois.
+Imaginons que chaque mot puisse poser une **question** aux mots qui le
+précèdent. « s'est » demande : « Quel mot est mon sujet? » Imaginons aussi que
+chaque mot puisse **répondre**, en disant simplement ce qu'il est. « chat » :
+« Je suis le sujet. » « dormait » : « Je suis un verbe. » « chaise » : « Je
+suis un lieu. » Une seule de ces réponses correspond à la question : celle de
+« chat ». C'est donc lui que « s'est » regarde.
 
-<!-- figure : bibliothèque -->
+La question d'un mot s'appelle sa **requête** (*query*), et sa réponse, sa
+**clé** (*key*). Ce n'est plus la ressemblance qui décide : « s'est », un
+verbe, trouve « chat », un nom, parce que la clé de « chat » répond à sa
+requête.
 
-::: {#fig-bibliotheque}
-
-```{=html}
-<svg class="figure-bibliotheque" viewBox="0 0 720 376" role="img"
-     aria-label="La bibliothèque. En haut, la requête : un livre sur les chats. Elle est comparée aux étiquettes des quatre livres, les clés : Les chats, Les félins, La cuisine, Les volcans. L'étiquette Les chats correspond le mieux (72 %), Les félins un peu (26 %). En bas, le résultat de l'attention, ce qu'on emporte : un mélange des contenus des livres, les valeurs, selon ces poids."
-     style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
-  <g fill="currentColor" stroke="currentColor">
-    <text x='16' y='48' stroke='none' font-size='13' font-weight='bold' fill='#f59e0b' opacity='1'>la requête</text>
-    <text x='16' y='63' stroke='none' font-size='12' font-weight='normal' fill='#f59e0b' opacity='0.85'>ce que vous</text>
-    <text x='16' y='78' stroke='none' font-size='12' font-weight='normal' fill='#f59e0b' opacity='0.85'>cherchez</text>
-    <text x='16' y='98' stroke='none' font-size='13' font-weight='bold' fill='currentColor' opacity='1'>les poids</text>
-    <text x='16' y='113' stroke='none' font-size='12' font-weight='normal' fill='currentColor' opacity='0.85'>requête · clé</text>
-    <text x='16' y='148' stroke='none' font-size='13' font-weight='bold' fill='#3b82f6' opacity='1'>les clés</text>
-    <text x='16' y='163' stroke='none' font-size='12' font-weight='normal' fill='#3b82f6' opacity='0.85'>les étiquettes</text>
-    <text x='16' y='194' stroke='none' font-size='13' font-weight='bold' fill='#10b981' opacity='1'>les valeurs</text>
-    <text x='16' y='209' stroke='none' font-size='12' font-weight='normal' fill='#10b981' opacity='0.85'>les contenus</text>
-    <text x='16' y='294' stroke='none' font-size='13' font-weight='bold' fill='#a855f7' opacity='1'>le résultat</text>
-    <text x='16' y='309' stroke='none' font-size='12' font-weight='normal' fill='#a855f7' opacity='0.85'>de l&#39;attention :</text>
-    <text x='16' y='324' stroke='none' font-size='12' font-weight='normal' fill='#a855f7' opacity='0.85'>ce que vous</text>
-    <text x='16' y='339' stroke='none' font-size='12' font-weight='normal' fill='#a855f7' opacity='0.85'>emportez</text>
-    <rect x='280' y='22' width='260' height='46' rx='8' fill='#f59e0b' fill-opacity='0.12' stroke='#f59e0b' stroke-width='2'/>
-    <text id='bb-req' x='410' y='51' text-anchor='middle' stroke='none' font-size='15' font-weight='bold' fill='#f59e0b'></text>
-    <line id='bb-a0' x1='410' y1='68' x2='215' y2='132' stroke-linecap='round'/>
-    <text id='bb-p0' x='205' y='120' text-anchor='end' stroke='none' font-size='12' font-weight='bold'></text>
-    <line id='bb-a1' x1='410' y1='68' x2='345' y2='132' stroke-linecap='round'/>
-    <text id='bb-p1' x='335' y='120' text-anchor='end' stroke='none' font-size='12' font-weight='bold'></text>
-    <line id='bb-a2' x1='410' y1='68' x2='475' y2='132' stroke-linecap='round'/>
-    <text id='bb-p2' x='485' y='120' text-anchor='start' stroke='none' font-size='12' font-weight='bold'></text>
-    <line id='bb-a3' x1='410' y1='68' x2='605' y2='132' stroke-linecap='round'/>
-    <text id='bb-p3' x='615' y='120' text-anchor='start' stroke='none' font-size='12' font-weight='bold'></text>
-    <rect x='163.0' y='128' width='104' height='116' rx='5' fill='currentColor' fill-opacity='0.04' stroke-width='1.2' stroke-opacity='0.5'/>
-    <rect id='bb-k0' x='171.0' y='136' width='88' height='28' rx='4' fill='#3b82f6' fill-opacity='0.15' stroke='#3b82f6' stroke-width='1.5'/>
-    <text x='215' y='155' text-anchor='middle' stroke='none' font-size='13' font-weight='bold' fill='#3b82f6'>Les chats</text>
-    <rect x='171.0' y='174' width='88' height='62' rx='4' fill='#10b981' fill-opacity='0.12' stroke='#10b981' stroke-width='1' stroke-opacity='0.6'/>
-    <text x='215' y='202' text-anchor='middle' stroke='none' font-size='12'>ronronne,</text>
-    <text x='215' y='219' text-anchor='middle' stroke='none' font-size='12'>chasse la souris</text>
-    <rect x='293.0' y='128' width='104' height='116' rx='5' fill='currentColor' fill-opacity='0.04' stroke-width='1.2' stroke-opacity='0.5'/>
-    <rect id='bb-k1' x='301.0' y='136' width='88' height='28' rx='4' fill='#3b82f6' fill-opacity='0.15' stroke='#3b82f6' stroke-width='1.5'/>
-    <text x='345' y='155' text-anchor='middle' stroke='none' font-size='13' font-weight='bold' fill='#3b82f6'>Les félins</text>
-    <rect x='301.0' y='174' width='88' height='62' rx='4' fill='#10b981' fill-opacity='0.12' stroke='#10b981' stroke-width='1' stroke-opacity='0.6'/>
-    <text x='345' y='202' text-anchor='middle' stroke='none' font-size='12'>lions, tigres</text>
-    <text x='345' y='219' text-anchor='middle' stroke='none' font-size='12'>et chats</text>
-    <rect x='423.0' y='128' width='104' height='116' rx='5' fill='currentColor' fill-opacity='0.04' stroke-width='1.2' stroke-opacity='0.5'/>
-    <rect id='bb-k2' x='431.0' y='136' width='88' height='28' rx='4' fill='#3b82f6' fill-opacity='0.15' stroke='#3b82f6' stroke-width='1.5'/>
-    <text x='475' y='155' text-anchor='middle' stroke='none' font-size='13' font-weight='bold' fill='#3b82f6'>La cuisine</text>
-    <rect x='431.0' y='174' width='88' height='62' rx='4' fill='#10b981' fill-opacity='0.12' stroke='#10b981' stroke-width='1' stroke-opacity='0.6'/>
-    <text x='475' y='202' text-anchor='middle' stroke='none' font-size='12'>recettes</text>
-    <text x='475' y='219' text-anchor='middle' stroke='none' font-size='12'>de saison</text>
-    <rect x='553.0' y='128' width='104' height='116' rx='5' fill='currentColor' fill-opacity='0.04' stroke-width='1.2' stroke-opacity='0.5'/>
-    <rect id='bb-k3' x='561.0' y='136' width='88' height='28' rx='4' fill='#3b82f6' fill-opacity='0.15' stroke='#3b82f6' stroke-width='1.5'/>
-    <text x='605' y='155' text-anchor='middle' stroke='none' font-size='13' font-weight='bold' fill='#3b82f6'>Les volcans</text>
-    <rect x='561.0' y='174' width='88' height='62' rx='4' fill='#10b981' fill-opacity='0.12' stroke='#10b981' stroke-width='1' stroke-opacity='0.6'/>
-    <text x='605' y='202' text-anchor='middle' stroke='none' font-size='12'>lave</text>
-    <text x='605' y='219' text-anchor='middle' stroke='none' font-size='12'>et cratères</text>
-    <line id='bb-v0' x1='215' y1='244' y2='300' stroke='#10b981' stroke-linecap='round'/>
-    <line id='bb-v1' x1='345' y1='244' y2='300' stroke='#10b981' stroke-linecap='round'/>
-    <line id='bb-v2' x1='475' y1='244' y2='300' stroke='#10b981' stroke-linecap='round'/>
-    <line id='bb-v3' x1='605' y1='244' y2='300' stroke='#10b981' stroke-linecap='round'/>
-    <rect x='163.0' y='300' width='494.0' height='30' rx='4' fill='none' stroke='#a855f7' stroke-width='2'/>
-    <rect id='bb-s0' y='302' height='26' fill='#a855f7' stroke='none'/>
-    <text id='bb-t0' y='320' text-anchor='middle' stroke='none' font-size='12' font-weight='bold'></text>
-    <rect id='bb-s1' y='302' height='26' fill='#a855f7' stroke='none'/>
-    <text id='bb-t1' y='320' text-anchor='middle' stroke='none' font-size='12' font-weight='bold'></text>
-    <rect id='bb-s2' y='302' height='26' fill='#a855f7' stroke='none'/>
-    <text id='bb-t2' y='320' text-anchor='middle' stroke='none' font-size='12' font-weight='bold'></text>
-    <rect id='bb-s3' y='302' height='26' fill='#a855f7' stroke='none'/>
-    <text id='bb-t3' y='320' text-anchor='middle' stroke='none' font-size='12' font-weight='bold'></text>
-    <text id='bb-msg' x='410' y='362' text-anchor='middle' stroke='none' font-size='14'></text>
-  </g>
-</svg>
-<div style="display:flex;gap:.4rem;justify-content:center;margin-top:.3rem;flex-wrap:wrap">
-  <button type='button' class='btn btn-sm bouton-figure' id='bb-b0'>« un livre sur les chats »</button>
-  <button type='button' class='btn btn-sm bouton-figure' id='bb-b1'>« un livre sur les animaux »</button>
-  <button type='button' class='btn btn-sm bouton-figure' id='bb-b2'>« un livre de recettes »</button>
-</div>
-<script>
-(() => {
-  const D = {"req": ["un livre sur les chats", "un livre sur les animaux", "un livre de recettes"], "w": [[72, 26, 1, 1], [45, 45, 5, 5], [3, 2, 90, 5]], "livres": ["Les chats", "Les félins", "La cuisine", "Les volcans"], "courts": ["chats", "félins", "cuisine", "volcans"], "msg": ["L'étiquette « Les chats » correspond le mieux : le résultat est surtout son contenu.", "Deux étiquettes correspondent autant : le résultat est moitié chats, moitié félins.", "Seule l'étiquette « La cuisine » correspond : le résultat, c'est presque seulement des recettes."], "x": [215, 345, 475, 605], "x0": 163.0, "x1": 657.0};
-  const fig = document.querySelector("svg.figure-bibliotheque");
-  const $ = id => fig.querySelector("#" + id);
-  const choisir = r => {
-    const w = D.w[r];
-    $("bb-req").textContent = "« " + D.req[r] + " »";
-    let x = D.x0 + 2;
-    const L = D.x1 - D.x0 - 4;
-    w.forEach((p, j) => {
-      const f = p / 100;
-      const a = $("bb-a" + j);
-      a.setAttribute("stroke-width", (1 + 9 * f).toFixed(1));
-      a.setAttribute("stroke-opacity", (0.15 + 0.6 * f).toFixed(2));
-      $("bb-p" + j).textContent = p + " %";
-      $("bb-k" + j).setAttribute("stroke-width", f >= 0.2 ? "3" : "1.5");
-      const l = Math.max(L * f, 0);
-      const s = $("bb-s" + j);
-      s.setAttribute("x", x.toFixed(1));
-      s.setAttribute("width", l.toFixed(1));
-      s.setAttribute("fill-opacity", (0.25 + 0.15 * j).toFixed(2));
-      const t = $("bb-t" + j);
-      t.setAttribute("x", (x + l / 2).toFixed(1));
-      t.textContent = l > 60 ? D.courts[j] + " " + p + " %" : "";
-      const v = $("bb-v" + j);
-      v.setAttribute("x2", (x + l / 2).toFixed(1));
-      v.setAttribute("stroke-width", (1 + 7 * f).toFixed(1));
-      v.setAttribute("stroke-opacity", (0.15 + 0.85 * f).toFixed(2));
-      x += l;
-    });
-    $("bb-msg").textContent = D.msg[r];
-    D.req.forEach((_, i) => document.getElementById("bb-b" + i)
-      .setAttribute("aria-pressed", i === r ? "true" : "false"));
-  };
-  D.req.forEach((_, i) => document.getElementById("bb-b" + i).addEventListener("click", () => choisir(i)));
-  choisir(0);
-})();
-</script>
-```
-
-La bibliothèque. En haut, votre requête (en orange), ce que vous cherchez. Elle
-est comparée aux étiquettes des livres, les clés (en bleu), jamais à leur
-contenu : plus une étiquette correspond, plus son poids est grand (en gris,
-avec un trait plus épais). Les poids décident où regarder. Dans chaque livre,
-son contenu est sa valeur (en vert). En bas, en violet, le résultat de
-l'attention, ce que vous emportez : un mélange des valeurs, dans la proportion
-des poids. Les valeurs décident quoi transmettre. Changez la requête avec les
-boutons : les poids changent, et le résultat avec eux, mais les étiquettes et
-les contenus restent les mêmes. Les poids sont choisis pour l'illustration.
-:::
-
-L'attention fait de même : elle donne à chaque jeton deux vecteurs distincts.
-Sa requête $q$ dit ce qu'il cherche, quand il lit le contexte; sa clé $k$ dit
-ce qu'il offre, quand un autre jeton le lit. Le score est le produit scalaire
-de la requête du lecteur et de la clé de chaque mot lu, $q \cdot k$ : grand
-quand ce que l'un cherche correspond à ce que l'autre offre. La requête de
-« s'est » peut alors dire « un nom sujet », et la clé de « chat », « je suis un
-nom sujet », sans que les deux mots se ressemblent : c'est ce que montre la
-figure [-@fig-requete].
+Dans un vrai modèle, la requête et la clé sont des vecteurs : chaque jeton
+reçoit, en plus de son plongement, une requête $q$ et une clé $k$. Pour
+savoir si la clé d'un mot répond à la requête de « s'est », on calcule leur
+produit scalaire, $q \cdot k$ : il est grand quand les deux vecteurs vont dans
+la même direction, petit ou négatif sinon. Ce score remplace la ressemblance,
+et le softmax le change en poids, comme avant. On dit alors que « s'est »
+porte son **attention** sur « chat », qui reçoit le plus gros poids.
+« chaise », pourtant juste à côté de « s'est », ne reçoit presque rien : sa
+clé ne répond pas à la question. La distance dans la phrase ne compte pas;
+seule compte la correspondance entre la requête et la clé. C'est ainsi que le
+piège est évité (figure [-@fig-requete]).
 
 ::: {#fig-requete}
 
 ```{=html}
 <svg class="figure-requete" viewBox="0 0 720 450" role="img"
-     aria-label="Requête et clé. À gauche, avec un seul vecteur par mot, le score de ressemblance fait regarder à « s'est » surtout lui-même et « dormait », presque jamais « chat ». À droite, chaque mot a une clé, et « s'est » une requête, en orange, qui pointe vers la clé de « chat » : « chat » reçoit alors presque tout le poids."
+     aria-label="Requête et clé. À gauche, l'approche naïve, avec un seul vecteur par mot, le score de ressemblance fait regarder à « s'est » surtout lui-même et « dormait », presque jamais « chat ». À droite, chaque mot a une clé, et « s'est » une requête, en orange, qui pointe vers la clé de « chat », le sujet : « chat » reçoit alors l'essentiel du poids, et « chaise », pourtant plus proche dans la phrase, presque rien."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <defs>
     <marker id="fleche-req" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
     <marker id="fleche-req-bleu" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"/></marker>
+    <marker id="fleche-req-gras" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
     <marker id="fleche-req-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker>
   </defs>
   <g fill="currentColor" stroke="currentColor">
-    <text x='180' y='20' text-anchor='middle' stroke='none' font-size='15' font-weight='600'>un seul vecteur par mot</text>
+    <text x='180' y='20' text-anchor='middle' stroke='none' font-size='15' font-weight='600'>approche naïve : un seul vecteur par mot</text>
     <text x='180' y='38' text-anchor='middle' stroke='none' font-size='13' opacity='0.75'>les plongements x; score = x(s&#39;est) · x(mot)</text>
     <line x1='80' y1='150' x2='280' y2='150' stroke-width='1' opacity='0.2'/>
     <line x1='180' y1='50' x2='180' y2='250' stroke-width='1' opacity='0.2'/>
@@ -950,9 +932,9 @@ figure [-@fig-requete].
     <line x1='180' y1='150' x2='126.0' y2='105.0' stroke-width='1.6' marker-end='url(#fleche-req)'/>
     <text id='fr-al2' x='116.8' y='102.3' text-anchor='end' stroke='none' font-size='14'>dormait</text>
     <line x1='180' y1='150' x2='243.0' y2='145.5' stroke-width='1.6' marker-end='url(#fleche-req)'/>
-    <text id='fr-al3' x='255.0' y='149.6' text-anchor='start' stroke='none' font-size='14'>tapis</text>
-    <line x1='180' y1='150' x2='117.0' y2='132.0' stroke='#f59e0b' stroke-width='3' marker-end='url(#fleche-req-orange)'/>
-    <text id='fr-al4' x='105.5' y='133.7' text-anchor='end' stroke='none' font-size='14' fill='#f59e0b' font-weight='bold'>s&#39;est</text>
+    <text id='fr-al3' x='255.0' y='149.6' text-anchor='start' stroke='none' font-size='14'>chaise</text>
+    <line x1='180' y1='150' x2='117.0' y2='132.0' stroke-width='3' marker-end='url(#fleche-req-gras)'/>
+    <text id='fr-al4' x='105.5' y='133.7' text-anchor='end' stroke='none' font-size='14' font-weight='bold'>s&#39;est</text>
     <text x='125' y='280' text-anchor='end' stroke='none' font-size='12' opacity='0.7'>x · x</text>
     <text x='135' y='280' stroke='none' font-size='12' opacity='0.7'>poids (softmax)</text>
     <text id='fr-am0' x='70' y='307' text-anchor='end' stroke='none' font-size='14'>chat</text>
@@ -970,7 +952,7 @@ figure [-@fig-requete].
     <rect x='135' y='341' width='150' height='18' rx='3' fill='currentColor' fill-opacity='0.08' stroke='none'/>
     <rect id='fr-ab2' x='135' y='341' height='18' rx='3' fill='currentColor' fill-opacity='0.55' stroke='none'/>
     <text id='fr-ap2' x='291' y='355' stroke='none' font-size='13'></text>
-    <text id='fr-am3' x='70' y='379' text-anchor='end' stroke='none' font-size='14'>tapis</text>
+    <text id='fr-am3' x='70' y='379' text-anchor='end' stroke='none' font-size='14'>chaise</text>
     <text id='fr-as3' x='125' y='379' text-anchor='end' stroke='none' font-size='13' style='font-variant-numeric:tabular-nums'></text>
     <rect x='135' y='365' width='150' height='18' rx='3' fill='currentColor' fill-opacity='0.08' stroke='none'/>
     <rect id='fr-ab3' x='135' y='365' height='18' rx='3' fill='currentColor' fill-opacity='0.55' stroke='none'/>
@@ -988,7 +970,7 @@ figure [-@fig-requete].
     <line x1='540' y1='50' x2='540' y2='250' stroke-width='1' opacity='0.2'/>
     <line x1='540' y1='150' x2='612.0' y2='91.5' stroke='#3b82f6' stroke-width='1.8' marker-end='url(#fleche-req-bleu)'/>
     <text id='fr-bl0' x='621.3' y='88.9' text-anchor='start' stroke='none' font-size='14'>chat</text>
-    <text x='621.3' y='102.9' text-anchor='start' stroke='none' font-size='12' opacity='0.65'>nom sujet</text>
+    <text x='621.3' y='102.9' text-anchor='start' stroke='none' font-size='12' opacity='0.65'>sujet</text>
     <line x1='540' y1='150' x2='544.5' y2='222.0' stroke='#3b82f6' stroke-width='1.8' marker-end='url(#fleche-req-bleu)'/>
     <text id='fr-bl1' x='545.2' y='245.0' text-anchor='middle' stroke='none' font-size='14'>noir</text>
     <text x='545.2' y='259.0' text-anchor='middle' stroke='none' font-size='12' opacity='0.65'>adjectif</text>
@@ -996,11 +978,11 @@ figure [-@fig-requete].
     <text id='fr-bl2' x='471.6' y='107.7' text-anchor='end' stroke='none' font-size='14'>dormait</text>
     <text x='471.6' y='121.7' text-anchor='end' stroke='none' font-size='12' opacity='0.65'>verbe</text>
     <line x1='540' y1='150' x2='607.5' y2='195.0' stroke='#3b82f6' stroke-width='1.8' marker-end='url(#fleche-req-bleu)'/>
-    <text id='fr-bl3' x='617.5' y='212.7' text-anchor='start' stroke='none' font-size='14'>tapis</text>
-    <text x='617.5' y='226.7' text-anchor='start' stroke='none' font-size='12' opacity='0.65'>nom complément</text>
+    <text id='fr-bl3' x='617.5' y='212.7' text-anchor='start' stroke='none' font-size='14'>chaise</text>
+    <text x='617.5' y='226.7' text-anchor='start' stroke='none' font-size='12' opacity='0.65'>lieu</text>
     <line x1='540' y1='150' x2='472.5' y2='172.5' stroke='#3b82f6' stroke-width='1.8' marker-end='url(#fleche-req-bleu)'/>
     <text id='fr-bl4' x='461.1' y='187.3' text-anchor='end' stroke='none' font-size='14'>s&#39;est</text>
-    <text x='461.1' y='201.3' text-anchor='end' stroke='none' font-size='12' opacity='0.65'>verbe</text>
+    <text x='461.1' y='201.3' text-anchor='end' stroke='none' font-size='12' opacity='0.65'>auxiliaire</text>
     <line id='fr-q' x1='540' y1='150' stroke='#f59e0b' stroke-width='3.5' marker-end='url(#fleche-req-orange)'/>
     <circle id='fr-poignee' r='9' fill='#f59e0b' fill-opacity='0.25' stroke='#f59e0b' stroke-width='1.5' tabindex='0' style='cursor:grab;touch-action:none' aria-label='Pointe de la requête de « s&#39;est »: faites-la glisser, ou utilisez les flèches'/>
     <text id='fr-qnom' stroke='none' font-size='13' font-weight='bold' fill='#f59e0b'><tspan id='fr-qnom1'>requête</tspan><tspan id='fr-qnom2' dy='14'>de « s&#39;est »</tspan></text>
@@ -1021,7 +1003,7 @@ figure [-@fig-requete].
     <rect x='505' y='341' width='150' height='18' rx='3' fill='currentColor' fill-opacity='0.08' stroke='none'/>
     <rect id='fr-bb2' x='505' y='341' height='18' rx='3' fill='currentColor' fill-opacity='0.55' stroke='none'/>
     <text id='fr-bp2' x='661' y='355' stroke='none' font-size='13'></text>
-    <text id='fr-bm3' x='440' y='379' text-anchor='end' stroke='none' font-size='14'>tapis</text>
+    <text id='fr-bm3' x='440' y='379' text-anchor='end' stroke='none' font-size='14'>chaise</text>
     <text id='fr-bs3' x='495' y='379' text-anchor='end' stroke='none' font-size='13' style='font-variant-numeric:tabular-nums'></text>
     <rect x='505' y='365' width='150' height='18' rx='3' fill='currentColor' fill-opacity='0.08' stroke='none'/>
     <rect id='fr-bb3' x='505' y='365' height='18' rx='3' fill='currentColor' fill-opacity='0.55' stroke='none'/>
@@ -1040,7 +1022,7 @@ figure [-@fig-requete].
 </div>
 <script>
 (() => {
-  const D = {"mots": ["chat", "noir", "dormait", "tapis", "s'est"], "x": [[1.3, 0.9], [0.1, -1.5], [-1.2, 1.0], [1.4, 0.1], [-1.4, 0.4]], "k": [[1.6, 1.3], [0.1, -1.6], [-1.3, 0.9], [1.5, -1.0], [-1.5, -0.5]], "q": [1.3, 1.3], "soi": 4, "cb": 540, "cy": 150, "ech": 45, "lb": 150};
+  const D = {"mots": ["chat", "noir", "dormait", "chaise", "s'est"], "x": [[1.3, 0.9], [0.1, -1.5], [-1.2, 1.0], [1.4, 0.1], [-1.4, 0.4]], "k": [[1.6, 1.3], [0.1, -1.6], [-1.3, 0.9], [1.5, -1.0], [-1.5, -0.5]], "q": [0.5, 0.9], "soi": 4, "cb": 540, "cy": 150, "ech": 45, "lb": 150};
   const fig = document.querySelector("svg.figure-requete");
   const $ = id => fig.querySelector("#" + id);
   const fmt = (v, d = 1) => (v < -0.05 ? "−" : "") + Math.abs(v).toFixed(d).replace(".", ",");
@@ -1065,6 +1047,8 @@ figure [-@fig-requete].
   };
 
   const maj = () => {
+    document.getElementById("fr-cle").setAttribute("aria-pressed",
+      q[0] === D.k[D.soi][0] && q[1] === D.k[D.soi][1] ? "true" : "false");
     const x = D.cb + D.ech * q[0], y = D.cy - D.ech * q[1];
     $("fr-q").setAttribute("x2", x.toFixed(1));
     $("fr-q").setAttribute("y2", y.toFixed(1));
@@ -1073,9 +1057,12 @@ figure [-@fig-requete].
     const nom = $("fr-qnom");
     // L'étiquette sur deux lignes, à côté de la pointe, du côté de l'axe vertical
     // (la requête pointe vers une clé : au-delà de la pointe, elle cacherait son mot)
-    const gauche = q[0] >= 0, lx = (x + (gauche ? -12 : 12)).toFixed(1);
+    // En haut à droite, l'étiquette passe sous la pointe, entre « chat » et « chaise »
+    const basDroite = q[0] >= 0 && q[1] >= 0;
+    const gauche = q[0] >= 0 && !basDroite;
+    const lx = (x + (gauche ? -12 : basDroite ? 10 : 12)).toFixed(1);
     nom.setAttribute("text-anchor", gauche ? "end" : "start");
-    nom.setAttribute("y", (y - 4).toFixed(1));
+    nom.setAttribute("y", (y + (basDroite ? 26 : -4)).toFixed(1));
     $("fr-qnom1").setAttribute("x", lx);
     $("fr-qnom2").setAttribute("x", lx);
     remplir("b", D.k.map(k => dot(q, k)));
@@ -1120,13 +1107,15 @@ figure [-@fig-requete].
 </script>
 ```
 
-Requête et clé. À gauche, la tentation : un seul vecteur par mot, et pour
-score la ressemblance des plongements. « s'est » ressemble surtout à lui-même
+Requête et clé. À gauche, l'approche naïve : un seul vecteur par mot, son
+plongement, et pour score la ressemblance des plongements. Il n'y a ni requête
+ni clé, donc pas de couleur : « s'est », en gras, est le mot qui regarde les autres. Il ressemble surtout à lui-même
 et à l'autre verbe, « dormait », et ne regarde presque pas « chat ». À droite,
-chaque mot a une clé (en bleu), ce qu'il est, et « s'est » a en plus une
-requête (en orange), ce qu'il cherche. Les poids sont en gris. Le score est le produit scalaire $q \cdot k$ : grand
+chaque mot a une clé (en bleu), sa réponse : ce qu'il est; et « s'est » a en
+plus une requête (en orange), sa question : ce qu'il cherche. Les poids sont en gris. Le score est le produit scalaire $q \cdot k$ : grand
 quand la clé va dans la direction de la requête. La requête de « s'est » pointe
-vers la clé de « chat », sans que les deux mots se ressemblent. Faites glisser
+vers la clé de « chat », le sujet : « s'est » regarde « chat » sans lui
+ressembler, et « chaise », un lieu, reçoit peu. Faites glisser
 la pointe orange (ou utilisez les flèches du clavier) : « s'est » regarde le mot
 dont la clé va dans sa direction. Le bouton « Requête = clé » revient à un seul
 vecteur par mot : « s'est » se regarde de nouveau lui-même. Les vecteurs et
@@ -1134,67 +1123,73 @@ leurs rôles sont choisis pour l'illustration; dans un vrai modèle, ils sont
 appris, et leurs axes ne portent pas d'étiquettes.
 :::
 
+Dans cette figure, seul « s'est » pose une question. En réalité, chaque mot
+fait les deux : il pose sa question pour préparer sa propre prédiction, et il
+répond à celles des mots qui viennent après lui. « chat » a posé la sienne
+quand il fallait prédire « noir »; « s'est », à son tour, répondra aux
+questions des mots qui le suivront. Nous verrons tous les mots poser la leur
+en même temps avec l'[auto-attention](#auto-attention).
+
 ### La valeur {#valeur}
 
-Reste la seconde question : quels vecteurs moyenner? Dans la figure
-[-@fig-moyenne], on faisait la moyenne des plongements eux-mêmes. Mais ce dont
+Reste le second choix naïf. Dans la figure [-@fig-moyenne], on faisait la
+moyenne des plongements eux-mêmes : « s'est » recevait un peu de tout ce
+qu'est « chat ». Mais ce dont
 « s'est » a besoin n'est pas ce qui a permis de trouver « chat ». On l'a
-trouvé grâce à sa clé, parce que c'est un nom sujet. Si « s'est » n'emportait
+trouvé grâce à sa clé, parce que c'est le sujet. Si « s'est » n'emportait
 que cette clé, il saurait qu'il a un sujet, sans savoir s'il faut écrire
 « réveillé » ou « réveillée ». Ce qu'il lui faut pour prédire la suite, c'est
-autre chose : que
-« chat » soit masculin.
+autre chose : savoir que « chat » est masculin.
 
-À la bibliothèque de la figure [-@fig-bibliotheque], c'est pareil :
-l'étiquette sert à trouver le livre, mais ce que vous emportez, c'est son
-contenu. D'où un troisième vecteur par jeton, sa **valeur** $v$ : ce qu'il
-transmet à qui le lit. Le nouveau vecteur
-de « s'est » est la moyenne des valeurs du contexte, pondérée par les poids.
-Chacun des trois vecteurs a ainsi un seul rôle :
+D'où un troisième vecteur par jeton, sa **valeur** (*value*) $v$. Elle répond
+à une autre question que la clé : si ce mot compte pour un autre, que faut-il
+ajouter au vecteur de cet autre? La valeur de « chat » dit « masculin, un
+animal »; celle de « dormait », « endormi, au passé ». La correction de
+« s'est » est la moyenne des valeurs du contexte, pondérée par les poids, et
+elle s'ajoute à son plongement. Chacun des trois vecteurs a ainsi un seul
+rôle :
 
-- la **requête** $q$, portée par le jeton qui lit, dit ce qu'il cherche;
-- la **clé** $k$, portée par chaque jeton lu, dit ce qu'il offre. Requête et
-  clé ne servent qu'à calculer les poids, puis disparaissent : elles décident
-  **où regarder**;
-- la **valeur** $v$, portée par chaque jeton lu, dit ce qu'il transmet. Seules
-  les valeurs arrivent dans le résultat : elles décident **quoi transmettre**.
+- la **requête** $q$, la question du mot qui regarde, dit ce qu'il cherche;
+- la **clé** $k$, la réponse de chaque mot regardé, dit ce qu'il est. Requête
+  et clé ne servent qu'à calculer les poids, puis disparaissent : elles
+  décident **où regarder**;
+- la **valeur** $v$, portée par chaque mot regardé, dit ce qu'il transmet.
+  Seules les valeurs arrivent dans la correction : elles décident **quoi
+  transmettre**.
 
-On retrouve ici le code de couleurs annoncé au début de la section : la
-requête en orange, la clé en bleu, la valeur en vert. Le résultat de
-l'attention, le nouveau vecteur du lecteur, est en violet; les poids, qui ne
-sont pas des vecteurs mais des proportions, sont en gris.
+On retrouve le code de couleurs annoncé au début de la section : la requête
+en orange, la clé en bleu, la valeur en vert, et la correction, ajoutée au
+vecteur du mot qui regarde, en violet. Les poids, qui ne sont pas des vecteurs
+mais des proportions, sont en gris.
 
 Pourquoi ne pas se passer de la clé, et comparer la requête directement aux
 valeurs? C'est possible, à condition que la valeur contienne aussi tout ce qui
 sert à trouver le mot : pour que « s'est » trouve « chat », la valeur de
-« chat » devrait dire « nom » et « sujet », en plus de « masculin ». Mais tout
-ce qui sert à chercher serait alors aussi transmis : le résultat de « s'est »
-se remplirait d'informations qu'il connaît déjà, puisque c'est lui qui les
-cherchait. Et dans un vrai modèle, la place est comptée : chaque vecteur d'une
-tête d'attention n'a que quelques dizaines de coordonnées (64 dans le modèle
+« chat » devrait dire « sujet », en plus de « masculin ». Mais tout
+ce qui sert à chercher serait alors aussi transmis : la correction de
+« s'est » se remplirait d'informations qu'il connaît déjà, puisque c'est lui
+qui les cherchait. Et dans un vrai modèle, la place est comptée : la requête,
+la clé et la valeur n'ont que quelques dizaines de coordonnées (64 dans le modèle
 que nous ouvrirons [plus bas](#qwen)). Sans clé, ce qui sert à trouver un mot
 et ce qu'il transmet se disputent ces coordonnées; avec une clé, chacun a les
-siennes. À la bibliothèque, ce serait comme retirer les étiquettes : chaque
-livre devrait commencer par une page qui annonce son sujet, et vous
-rapporteriez cette page avec le reste. Le bouton « Clé = valeur » de la figure
-[-@fig-calcul] montre ce qui se passe.
+siennes. Le bouton « Clé = valeur » de la figure [-@fig-calcul] montre ce qui
+se passe.
 
 ### L'attention de « s'est », case par case {#calcul}
 
 Faisons maintenant le calcul complet, avec des vecteurs assez petits pour être
-lus. Pour rendre le piège plus visible, changeons un mot de la phrase : « Le
-chat noir qui dormait sur **la chaise** s'est … ». Le nom le plus proche de
-« s'est » est maintenant féminin : un modèle qui se fierait aux mots voisins
-écrirait « réveillée ». Chaque vecteur n'a que deux coordonnées, et chacune a
-un sens : la clé dit si le mot est un nom et s'il est sujet; la valeur dit
-s'il est masculin ou féminin; la requête de « s'est » dit ce qu'il cherche. La
+lus, sur notre phrase et son piège : « chaise », le nom le plus proche de
+« s'est », est féminin. Chaque vecteur n'a que deux coordonnées, et chacune a
+un sens. La clé a deux cases, « nom » et « sujet » : « chat » est les deux,
+« chaise » seulement un nom. La valeur dit s'il est masculin ou féminin (de tout ce qu'apporte le mot, on ne garde ici que son
+genre); la requête de « s'est » dit ce qu'il cherche, un nom sujet. La
 figure [-@fig-calcul] déroule les trois étapes, de gauche à droite.
 
 ::: {#fig-calcul}
 
 ```{=html}
 <svg class="figure-calcul" viewBox="0 0 720 458" role="img"
-     aria-label="L'attention de « s'est » dans « Le chat noir qui dormait sur la chaise s'est », case par case. La requête de « s'est » cherche un nom sujet. Seul « chat » a la clé d'un nom sujet : il reçoit presque tout le poids. Sa valeur, masculin, devient l'essentiel du nouveau vecteur de « s'est » : la suite s'accorde au masculin, « réveillé »."
+     aria-label="L'attention de « s'est » dans « Le chat noir qui dormait sur la chaise s'est », case par case. La requête de « s'est » cherche un nom sujet. Seul « chat » a la clé d'un nom sujet : il reçoit presque tout le poids. Sa valeur, masculin, devient l'essentiel de la correction ajoutée au vecteur de « s'est » : la suite s'accorde au masculin, « réveillé »."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <g fill="currentColor" stroke="currentColor">
     <text x='92' y='28' text-anchor='end' stroke='none' font-size='14' font-weight='bold' fill='#f59e0b'>requête</text>
@@ -1337,7 +1332,7 @@ figure [-@fig-calcul] déroule les trois étapes, de gauche à droite.
     <rect id='fc-c82' x='596' y='334.0' width='46' height='20' rx='3' fill='#a855f7' fill-opacity='0.1' stroke='#a855f7' stroke-opacity='0.5' stroke-width='1'/><text id='fc-c82t' x='619.0' y='349' text-anchor='middle' stroke='none' font-size='13' pointer-events='none' style='font-variant-numeric:tabular-nums'></text>
     <rect id='fc-c83' x='644' y='334.0' width='46' height='20' rx='3' fill='#a855f7' fill-opacity='0.1' stroke='#a855f7' stroke-opacity='0.5' stroke-width='1'/><text id='fc-c83t' x='667.0' y='349' text-anchor='middle' stroke='none' font-size='13' pointer-events='none' style='font-variant-numeric:tabular-nums'></text>
     <line id='fc-trait' x1='592' y1='375' x2='694' y2='375' stroke-width='1.2'/>
-    <text id='fc-somme' x='584' y='397' text-anchor='end' stroke='none' font-size='14' font-weight='bold' fill='#a855f7'>somme : nouveau « s&#39;est » =</text>
+    <text id='fc-somme' x='584' y='397' text-anchor='end' stroke='none' font-size='14' font-weight='bold' fill='#a855f7'>somme : la correction =</text>
     <rect id='fc-o0' x='500' y='382.0' width='46' height='20' rx='3' fill='#a855f7' fill-opacity='0.1' stroke='#a855f7' stroke-opacity='0.5' stroke-width='1' class='fc-lie'/><text id='fc-o0t' class='fc-lie' x='523.0' y='397' text-anchor='middle' stroke='none' font-size='13' pointer-events='none' style='font-variant-numeric:tabular-nums'></text>
     <rect id='fc-o1' x='548' y='382.0' width='46' height='20' rx='3' fill='#a855f7' fill-opacity='0.1' stroke='#a855f7' stroke-opacity='0.5' stroke-width='1' class='fc-lie'/><text id='fc-o1t' class='fc-lie' x='571.0' y='397' text-anchor='middle' stroke='none' font-size='13' pointer-events='none' style='font-variant-numeric:tabular-nums'></text>
     <rect id='fc-o2' x='596' y='382.0' width='46' height='20' rx='3' fill='#a855f7' fill-opacity='0.1' stroke='#a855f7' stroke-opacity='0.5' stroke-width='1'/><text id='fc-o2t' x='619.0' y='397' text-anchor='middle' stroke='none' font-size='13' pointer-events='none' style='font-variant-numeric:tabular-nums'></text>
@@ -1394,10 +1389,11 @@ figure [-@fig-calcul] déroule les trois étapes, de gauche à droite.
     $("fc-somme").setAttribute("x", x0 - 12);
     const b = document.getElementById("fc-lier");
     b.setAttribute("aria-pressed", lie ? "true" : "false");
-    b.textContent = lie ? "Clé séparée" : "Clé = valeur";
   };
 
   const maj = () => {
+    [["fc-r-sujet", [3, 3]], ["fc-r-nom", [3, 0]], ["fc-r-rien", [0, 0]]].forEach(([id, v]) =>
+      document.getElementById(id).setAttribute("aria-pressed", q[0] === v[0] && q[1] === v[1] ? "true" : "false"));
     q.forEach((x, j) => { $(`fc-q${j}t`).textContent = ent(x); teinte(`fc-q${j}`, x / 3); });
     $("fc-qdesc").textContent = `ce qu'il cherche : ${DESC[q.join(",")]}`;
     const sc = K.map(k => q[0] * k[0] + q[1] * k[1]);
@@ -1456,33 +1452,33 @@ L'attention de « s'est », case par case, dans « Le chat noir qui dormait sur
 la chaise s'est … ». ① Le score de chaque mot est le produit scalaire de la
 requête de « s'est » et de sa clé : $3 \times 1 + 3 \times 1 = 6$ pour
 « chat », le seul nom sujet. ② Le softmax change les scores en poids.
-③ Chaque valeur est multipliée par son poids, et la somme est le nouveau
-vecteur de « s'est » : surtout du masculin, pris à « chat ». Cliquez une case
+③ Chaque valeur est multipliée par son poids, et la somme est la correction
+qui s'ajoute au vecteur de « s'est » : surtout du masculin, pris à « chat ». Cliquez une case
 de la requête (0, 3 ou −3), d'une clé ou d'une valeur (0 ou 1) pour la
 changer, ou choisissez une requête avec les boutons. Le bouton « Clé = valeur »
-supprime la clé : elle devient le début de la valeur, et le résultat transporte
-alors aussi « nom » et « sujet ». Les vecteurs sont écrits à
+supprime la clé : elle devient le début de la valeur, et la correction
+transporte alors aussi « nom » et « sujet ». Les vecteurs sont écrits à
 la main pour l'illustration; dans un vrai modèle, ils ont des centaines de
 coordonnées, apprises, sans étiquettes. Les couleurs sont celles de toute la
 section : la requête en orange, les clés en bleu, les poids en gris, les
-valeurs en vert et le résultat en violet.
+valeurs en vert et la correction en violet.
 :::
 
 Quatre expériences dans cette figure isolent le rôle de chaque vecteur :
 
 - **Changez la requête.** Si « s'est » cherche seulement « un nom », « chat » et
-  « chaise » se partagent les poids, et le résultat hésite entre masculin et
-  féminin. Il faut chercher un nom *sujet* pour trouver le bon.
+  « chaise » se partagent les poids, et la correction hésite entre masculin
+  et féminin. Il faut chercher un nom *sujet* pour trouver le bon.
 - **Changez une clé.** Donnez à « chaise » la clé d'un sujet (cliquez sa case
-  « sujet ») : les poids se déplacent, et le résultat avec eux.
+  « sujet ») : les poids se déplacent, et la correction avec eux.
 - **Changez une valeur.** Faites de « chat » un féminin (cliquez ses cases
-  « masc. » et « fém. ») : les poids ne bougent pas, mais le résultat passe au
-  féminin. La valeur ne décide pas où l'on regarde, seulement ce qu'on
+  « masc. » et « fém. ») : les poids ne bougent pas, mais la correction passe
+  au féminin. La valeur ne décide pas où l'on regarde, seulement ce qu'on
   rapporte.
 - **Supprimez la clé.** Le bouton « Clé = valeur » fait de la clé le début de
   la valeur, et le score se calcule sur la valeur elle-même, $q \cdot v$.
   « chat » est toujours trouvé, et la suite s'accorde toujours au masculin,
-  mais le résultat transporte aussi « nom » et « sujet », que « s'est »
+  mais la correction transporte aussi « nom » et « sujet », que « s'est »
   cherchait déjà.
 
 En résumé, pour « s'est », l'attention se déroule en trois étapes, les trois
@@ -1491,10 +1487,10 @@ groupes de colonnes de la figure [-@fig-calcul] :
 1. un score par jeton du contexte, le produit scalaire $q_{\text{s'est}} \cdot
    k_j$ de la requête et de chaque clé;
 2. un softmax sur ces scores : ce sont les poids;
-3. la moyenne des valeurs $v_j$ selon ces poids : c'est le nouveau vecteur de
-   « s'est ».
+3. la moyenne des valeurs $v_j$ selon ces poids : c'est la correction, qui
+   s'ajoute au vecteur de « s'est ».
 
-C'est ce nouveau vecteur, et non plus le plongement de « s'est », que reçoit la
+C'est le plongement de « s'est », augmenté de cette correction, que reçoit la
 sortie de la figure [-@fig-enrichir] pour choisir entre « réveillé » et
 « réveillée ».
 
@@ -1517,7 +1513,7 @@ transmettre.
 
 ```{=html}
 <svg class="figure-flux" viewBox="0 0 720 270" role="img"
-     aria-label="Deux circuits. « s'est » fabrique sa requête q avec la matrice W_Q; chaque mot du contexte fabrique sa clé k avec W_K et sa valeur v avec W_V. En bleu, où regarder : q et k donnent un score, le softmax sur tous les mots donne les poids. En vert, quoi transmettre : chaque valeur, multipliée par son poids, est additionnée sur tous les mots pour former le nouveau vecteur de « s'est »."
+     aria-label="Deux circuits. « s'est » fabrique sa requête q avec la matrice W_Q; chaque mot du contexte fabrique sa clé k avec W_K et sa valeur v avec W_V. En bleu, où regarder : q et k donnent un score, le softmax sur tous les mots donne les poids. En vert, quoi transmettre : chaque valeur, multipliée par son poids, est additionnée sur tous les mots pour former la correction ajoutée au vecteur de « s'est »."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <defs>
     <marker id="flux" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
@@ -1530,7 +1526,7 @@ transmettre.
     <rect x='150' y='8' width='400' height='160' rx='10' fill='currentColor' fill-opacity='0.05' stroke='none'/>
     <rect x='150' y='178' width='400' height='86' rx='10' fill='#10b981' fill-opacity='0.07' stroke='none'/>
     <text x='162' y='26' text-anchor='start' stroke='none' font-size='13' opacity='1' font-weight='bold'>OÙ REGARDER : la requête et la clé ne servent qu&#39;à calculer les poids</text>
-    <text x='162' y='256' text-anchor='start' stroke='none' font-size='13' opacity='1' fill='#10b981' font-weight='bold'>QUOI TRANSMETTRE : seule la valeur arrive dans le résultat</text>
+    <text x='162' y='256' text-anchor='start' stroke='none' font-size='13' opacity='1' fill='#10b981' font-weight='bold'>QUOI TRANSMETTRE : seule la valeur arrive dans la correction</text>
     <text x='60' y='42' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>le jeton qui regarde</text>
     <rect x='12' y='50' width='96' height='32' rx='6' fill='none' stroke='currentColor' stroke-width='1.5'/><text x='60.0' y='71.0' text-anchor='middle' stroke='none' font-size='15'>« s&#39;est »</text>
     <rect x='20' y='142' width='96' height='32' rx='6' fill='none' stroke='currentColor' stroke-width='1' opacity='0.35'/>
@@ -1548,7 +1544,7 @@ transmettre.
     <rect x='174' y='50' width='44' height='32' rx='6' fill='#f59e0b' fill-opacity='0.18' stroke='#f59e0b' stroke-width='1.5'/><text x='196.0' y='71.0' text-anchor='middle' stroke='none' font-size='17' font-weight='bold'>q</text>
     <text x='196' y='98' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>ce qu&#39;il cherche</text>
     <rect x='174' y='108' width='44' height='32' rx='6' fill='#3b82f6' fill-opacity='0.18' stroke='#3b82f6' stroke-width='1.5'/><text x='196.0' y='129.0' text-anchor='middle' stroke='none' font-size='17' font-weight='bold'>k</text>
-    <text x='196' y='156' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>ce qu&#39;il offre</text>
+    <text x='196' y='156' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>ce qu&#39;il est</text>
     <rect x='174' y='192' width='44' height='32' rx='6' fill='#10b981' fill-opacity='0.18' stroke='#10b981' stroke-width='1.5'/><text x='196.0' y='213.0' text-anchor='middle' stroke='none' font-size='17' font-weight='bold'>v</text>
     <text x='196' y='240' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>ce qu&#39;il transmet</text>
     <line x1='218' y1='66' x2='268' y2='88' stroke='#f59e0b' stroke-width='1.6' marker-end='url(#flux-orange)'/>
@@ -1569,8 +1565,8 @@ transmettre.
     <text x='580' y='253' text-anchor='middle' stroke='none' font-size='12' opacity='0.75'>les mots</text>
     <line x1='598' y1='208' x2='616' y2='208' stroke='#a855f7' stroke-width='1.6' marker-end='url(#flux-violet)'/>
     <rect x='618' y='186' width='96' height='44' rx='6' fill='#a855f7' fill-opacity='0.18' stroke='#a855f7' stroke-width='2'/>
-    <text x='666' y='204' text-anchor='middle' stroke='none' font-size='14' font-weight='bold'>nouveau</text>
-    <text x='666' y='221' text-anchor='middle' stroke='none' font-size='14' font-weight='bold'>« s&#39;est »</text>
+    <text x='666' y='204' text-anchor='middle' stroke='none' font-size='14' font-weight='bold'>correction</text>
+    <text x='666' y='221' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>pour « s&#39;est »</text>
   </g>
 </svg>
 ```
@@ -1580,8 +1576,8 @@ mot du contexte fabrique sa clé et sa valeur, avec les mêmes matrices pour
 tous. En haut, la requête (en orange) et la clé (en bleu) ne servent qu'à
 calculer un poids par mot (le softmax se fait sur tous les mots à la fois).
 En bas, la valeur (en vert) suit un chemin à part : c'est elle, multipliée par
-son poids, qui arrive dans le résultat de l'attention (en violet), le nouveau
-vecteur de « s'est ».
+son poids, qui arrive dans le résultat de l'attention (en violet), la correction
+ajoutée au vecteur de « s'est ».
 :::
 
 Les trois matrices $W_Q$, $W_K$ et $W_V$ sont les mêmes pour tous les jetons :
@@ -1594,6 +1590,20 @@ $W_Q = W_K = I$, la matrice identité, et moyenner les plongements eux-mêmes, �
 prendre $W_V = I$. Apprendre ces matrices, c'est apprendre à chercher autre
 chose que soi, et à transmettre autre chose que ce qui a permis d'être trouvé.
 
+Un détail de taille, que la vidéo prend le temps d'expliquer
+([15:44](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=944s)) : la requête, la
+clé et la valeur sont bien plus courtes que le plongement. Dans le modèle que
+nous ouvrirons [plus bas](#qwen), elles ont 64 coordonnées, pour des
+plongements de 896; dans GPT-3, dont la vidéo donne les chiffres, 128 pour
+12 288. Pour la requête et la clé, peu importe : elles ne servent
+qu'à calculer un score. Mais la correction doit s'ajouter au plongement, donc
+avoir sa taille : une dernière matrice ramène la moyenne des valeurs à la
+dimension du plongement. La correction, au sens exact, est cette moyenne une
+fois agrandie; dans nos figures, où tous les vecteurs ont deux coordonnées, la
+question ne se posait pas. Ce qu'un mot transmet passe ainsi par un goulot
+étroit : de tout ce qu'il est, il ne transmet que 64 nombres, ceux qui servent
+à la question posée.
+
 ### Qui règle les matrices? L'erreur de prédiction {#apprentissage}
 
 Personne n'écrit les valeurs de $W_Q$, $W_K$ et $W_V$ : elles sont apprises,
@@ -1603,33 +1613,38 @@ quantités de phrases. À chaque position, il prédit le jeton suivant; on mesur
 son erreur avec l'[entropie croisée](s02.qmd#entropie-croisee), et la descente
 de gradient ajuste toutes les matrices pour la réduire. Personne ne lui dit de
 chercher le sujet. Mais chaque fois qu'il prédit « réveillée » après « Le chat
-noir qui dormait sur la chaise s'est », la perte augmente, et la correction
-remonte jusqu'à l'attention : elle rapproche la requête de « s'est » de la clé
+noir qui dormait sur la chaise s'est », la perte augmente, et le gradient
+remonte jusqu'à l'attention : la descente rapproche la requête de « s'est » de la clé
 de « chat », et pousse la valeur de « chat » vers ce qui annonce le masculin.
 Ce qui aide à prédire le mot suivant se renforce; le reste s'efface. C'est
-ainsi qu'un vrai modèle finit par avoir des têtes d'attention qui relient un
-verbe à son sujet, comme celle que nous trouverons [plus bas](#qwen) : personne
-ne les a programmées, mais elles réduisent l'erreur de prédiction.
+ainsi qu'un vrai modèle finit par avoir des attentions qui relient un verbe à
+son sujet; nous en trouverons une [plus bas](#qwen), dans l'une de ses
+[têtes](#tetes). Personne ne les a programmées, mais elles apparaissent de
+manière spontanée, car elles réduisent l'erreur de prédiction.
 
 ### Chaque mot prédit le suivant : l'auto-attention {#auto-attention}
 
-Jusqu'ici, nous avons suivi un seul lecteur, « s'est », parce que c'est de sa
-position qu'on prédit la suite. Mais à l'entraînement, chaque position est un
-point de prédiction. Aux semaines 1 et 2 déjà, chaque paire de mots
-consécutifs d'un texte fournissait un exemple. Ici, « Le » doit prédire
-« chat », « Le chat » doit prédire « noir », et ainsi de suite jusqu'à « s'est »,
-qui doit prédire « réveillé » : une phrase de neuf jetons fournit neuf exemples
-d'un coup. Chaque position a donc besoin de son propre vecteur enrichi, et
-chaque mot doit lire, avec les mêmes matrices, les mots qui le précèdent.
+Jusqu'ici, nous avons suivi une seule question, celle de « s'est », parce que
+c'est du dernier mot qu'on prédit la suite quand le modèle écrit. Mais à
+l'entraînement, chaque position est un point de prédiction. Aux
+[semaines 1](s01.qmd#bigramme) et [2](s02.qmd#bigramme-neuronal) déjà, chaque
+paire de mots consécutifs d'un texte fournissait un exemple. Ici, « Le » doit
+prédire « chat », « Le chat » doit prédire « noir », et ainsi de suite jusqu'à
+« s'est », qui doit prédire « réveillé » : une phrase de neuf jetons fournit
+neuf exemples d'un coup. Chaque position a donc besoin de sa propre
+correction, tirée des mots qui la précèdent.
 
-Chaque mot joue alors les deux rôles de la bibliothèque : il est un lecteur,
-avec sa requête, quand il prépare sa propre prédiction; et un livre, avec sa
-clé et sa valeur, quand les mots suivants préparent la leur. Rangés dans un
-tableau, les poids ont la phrase sur les deux axes : la phrase se lit
-elle-même (figure [-@fig-auto]). C'est l'**auto-attention** (*self-attention*), au cœur
-du transformeur [@vaswani2017attention]. Son nom l'oppose à une attention plus
-ancienne, entre deux phrases, que nous verrons
-[à la fin de cette section](#attention-croisee).
+Nous avons vu que chaque mot [pose une question et répond](#requete-cle) à celles
+des mots qui le suivent. À l'entraînement, tous posent leur question en même
+temps, chacun pour sa propre prédiction : chaque mot a sa requête, sa clé et
+sa valeur, fabriquées par les mêmes matrices, et tout se calcule d'un coup.
+La phrase se lit elle-même : c'est l'**auto-attention** (*self-attention*), au
+cœur du transformeur [@vaswani2017attention]. Son nom l'oppose à une attention
+plus ancienne, entre deux phrases, que nous verrons
+[à la fin de cette section](#attention-croisee). Rangés dans un tableau, les
+poids ont la phrase sur les deux axes : une ligne par mot qui pose sa
+question, une colonne par mot qui répond (figure [-@fig-auto]). Ce tableau
+s'appelle le **motif d'attention** (*attention pattern*).
 
 <!-- figure : auto-attention -->
 
@@ -1637,11 +1652,11 @@ ancienne, entre deux phrases, que nous verrons
 
 ```{=html}
 <svg class="figure-auto" viewBox="0 0 720 600" role="img"
-     aria-label="L'auto-attention. La même phrase, Le chat noir qui dormait sur le tapis s'est, apparaît deux fois : en haut comme livres, en bas comme lecteurs. « s'est » lit surtout « chat ». En dessous, les mêmes poids en tableau, avec la phrase sur les deux axes : une ligne par mot qui lit, une colonne par mot lu, et un triangle vide, le masque causal."
+     aria-label="L'auto-attention. La même phrase, Le chat noir qui dormait sur la chaise s'est, apparaît deux fois : en haut, chaque mot répond par sa clé; en bas, chaque mot pose sa question, sa requête. « s'est » lit surtout « chat », son sujet. En dessous, les mêmes poids en tableau, le motif d'attention, avec la phrase sur les deux axes : une ligne par mot qui pose sa question, une colonne par mot qui répond, et un triangle vide, le masque causal."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <g fill="currentColor" stroke="currentColor">
-    <text x='16' y='22' stroke='none' font-size='13' font-weight='600'>la phrase, comme livres : chaque mot offre sa <tspan fill='#3b82f6'>clé</tspan></text>
-    <text x='16' y='238' stroke='none' font-size='13' font-weight='600'>la même phrase, comme lecteurs : chacun porte sa <tspan fill='#f59e0b'>requête</tspan>; en gris, les poids (cliquez un mot)</text>
+    <text x='16' y='22' stroke='none' font-size='13' font-weight='600'>la phrase, qui répond : chaque mot montre sa <tspan fill='#3b82f6'>clé</tspan></text>
+    <text x='16' y='238' stroke='none' font-size='13' font-weight='600'>la même phrase, qui questionne : chacun pose sa <tspan fill='#f59e0b'>requête</tspan>; en gris, les poids (cliquez un mot)</text>
     <line x1='45' y1='88' x2='45' y2='192' stroke-width='1' stroke-dasharray='2 4' opacity='0.25'/>
     <line x1='124' y1='88' x2='124' y2='192' stroke-width='1' stroke-dasharray='2 4' opacity='0.25'/>
     <line x1='203' y1='88' x2='203' y2='192' stroke-width='1' stroke-dasharray='2 4' opacity='0.25'/>
@@ -1670,23 +1685,23 @@ ancienne, entre deux phrases, que nous verrons
     <line id='fa-a8' y1='192' x2='677' y2='88' stroke-linecap='round'/>
     <text id='fa-p8' x='677' y='58' text-anchor='middle' stroke='none' font-size='12'></text>
     <text id='fa-h0' x='45' y='80' text-anchor='middle' stroke='none' font-size='16'>Le</text>
-    <text id='fa-b0' x='45' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « Le »'>Le</text>
+    <text id='fa-b0' x='45' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « Le »'>Le</text>
     <text id='fa-h1' x='124' y='80' text-anchor='middle' stroke='none' font-size='16'>chat</text>
-    <text id='fa-b1' x='124' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « chat »'>chat</text>
+    <text id='fa-b1' x='124' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « chat »'>chat</text>
     <text id='fa-h2' x='203' y='80' text-anchor='middle' stroke='none' font-size='16'>noir</text>
-    <text id='fa-b2' x='203' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « noir »'>noir</text>
+    <text id='fa-b2' x='203' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « noir »'>noir</text>
     <text id='fa-h3' x='282' y='80' text-anchor='middle' stroke='none' font-size='16'>qui</text>
-    <text id='fa-b3' x='282' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « qui »'>qui</text>
+    <text id='fa-b3' x='282' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « qui »'>qui</text>
     <text id='fa-h4' x='361' y='80' text-anchor='middle' stroke='none' font-size='16'>dormait</text>
-    <text id='fa-b4' x='361' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « dormait »'>dormait</text>
+    <text id='fa-b4' x='361' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « dormait »'>dormait</text>
     <text id='fa-h5' x='440' y='80' text-anchor='middle' stroke='none' font-size='16'>sur</text>
-    <text id='fa-b5' x='440' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « sur »'>sur</text>
-    <text id='fa-h6' x='519' y='80' text-anchor='middle' stroke='none' font-size='16'>le</text>
-    <text id='fa-b6' x='519' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « le »'>le</text>
-    <text id='fa-h7' x='598' y='80' text-anchor='middle' stroke='none' font-size='16'>tapis</text>
-    <text id='fa-b7' x='598' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « tapis »'>tapis</text>
+    <text id='fa-b5' x='440' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « sur »'>sur</text>
+    <text id='fa-h6' x='519' y='80' text-anchor='middle' stroke='none' font-size='16'>la</text>
+    <text id='fa-b6' x='519' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « la »'>la</text>
+    <text id='fa-h7' x='598' y='80' text-anchor='middle' stroke='none' font-size='16'>chaise</text>
+    <text id='fa-b7' x='598' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « chaise »'>chaise</text>
     <text id='fa-h8' x='677' y='80' text-anchor='middle' stroke='none' font-size='16'>s&#39;est</text>
-    <text id='fa-b8' x='677' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Lecteur « s&#39;est »'>s&#39;est</text>
+    <text id='fa-b8' x='677' y='210' text-anchor='middle' stroke='none' font-size='16' tabindex='0' role='button' style='cursor:pointer;outline:none' aria-label='Question de « s&#39;est »'>s&#39;est</text>
     <text id='fa-msg' x='360' y='264' text-anchor='middle' stroke='none' font-size='14'></text>
     <line x1='16' y1='280' x2='704' y2='280' stroke-width='1' opacity='0.15'/>
     <text x='16' y='302' stroke='none' font-size='13' font-weight='600'>le même calcul en tableau : la phrase sur les deux axes</text>
@@ -1696,8 +1711,8 @@ ancienne, entre deux phrases, que nous verrons
     <text x='377.0' y='346' stroke='none' font-size='13' transform='rotate(-45 377.0 346)'>qui</text>
     <text x='403.0' y='346' stroke='none' font-size='13' transform='rotate(-45 403.0 346)'>dormait</text>
     <text x='429.0' y='346' stroke='none' font-size='13' transform='rotate(-45 429.0 346)'>sur</text>
-    <text x='455.0' y='346' stroke='none' font-size='13' transform='rotate(-45 455.0 346)'>le</text>
-    <text x='481.0' y='346' stroke='none' font-size='13' transform='rotate(-45 481.0 346)'>tapis</text>
+    <text x='455.0' y='346' stroke='none' font-size='13' transform='rotate(-45 455.0 346)'>la</text>
+    <text x='481.0' y='346' stroke='none' font-size='13' transform='rotate(-45 481.0 346)'>chaise</text>
     <text x='507.0' y='346' stroke='none' font-size='13' transform='rotate(-45 507.0 346)'>s&#39;est</text>
     <text id='fa-l0' x='282' y='369' text-anchor='end' stroke='none' font-size='13' style='cursor:pointer'>Le</text>
     <rect id='fa-c0_0' x='291' y='353' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.85' stroke='none' style='cursor:pointer'/>
@@ -1726,7 +1741,7 @@ ancienne, entre deux phrases, que nous verrons
     <rect id='fa-c5_3' x='369' y='483' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.13' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c5_4' x='395' y='483' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.57' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c5_5' x='421' y='483' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.13' stroke='none' style='cursor:pointer'/>
-    <text id='fa-l6' x='282' y='525' text-anchor='end' stroke='none' font-size='13' style='cursor:pointer'>le</text>
+    <text id='fa-l6' x='282' y='525' text-anchor='end' stroke='none' font-size='13' style='cursor:pointer'>la</text>
     <rect id='fa-c6_0' x='291' y='509' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.09' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c6_1' x='317' y='509' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.07' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c6_2' x='343' y='509' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.07' stroke='none' style='cursor:pointer'/>
@@ -1734,7 +1749,7 @@ ancienne, entre deux phrases, que nous verrons
     <rect id='fa-c6_4' x='395' y='509' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.17' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c6_5' x='421' y='509' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.53' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c6_6' x='447' y='509' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.13' stroke='none' style='cursor:pointer'/>
-    <text id='fa-l7' x='282' y='551' text-anchor='end' stroke='none' font-size='13' style='cursor:pointer'>tapis</text>
+    <text id='fa-l7' x='282' y='551' text-anchor='end' stroke='none' font-size='13' style='cursor:pointer'>chaise</text>
     <rect id='fa-c7_0' x='291' y='535' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.07' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c7_1' x='317' y='535' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.09' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c7_2' x='343' y='535' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.07' stroke='none' style='cursor:pointer'/>
@@ -1744,29 +1759,29 @@ ancienne, entre deux phrases, que nous verrons
     <rect id='fa-c7_6' x='447' y='535' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.49' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c7_7' x='473' y='535' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.12' stroke='none' style='cursor:pointer'/>
     <text id='fa-l8' x='282' y='577' text-anchor='end' stroke='none' font-size='13' style='cursor:pointer'>s&#39;est</text>
-    <rect id='fa-c8_0' x='291' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.08' stroke='none' style='cursor:pointer'/>
-    <rect id='fa-c8_1' x='317' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.49' stroke='none' style='cursor:pointer'/>
-    <rect id='fa-c8_2' x='343' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.11' stroke='none' style='cursor:pointer'/>
-    <rect id='fa-c8_3' x='369' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.09' stroke='none' style='cursor:pointer'/>
-    <rect id='fa-c8_4' x='395' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.12' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_0' x='291' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.11' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_1' x='317' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.53' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_2' x='343' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.08' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_3' x='369' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.07' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_4' x='395' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.11' stroke='none' style='cursor:pointer'/>
     <rect id='fa-c8_5' x='421' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.07' stroke='none' style='cursor:pointer'/>
-    <rect id='fa-c8_6' x='447' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.08' stroke='none' style='cursor:pointer'/>
-    <rect id='fa-c8_7' x='473' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.11' stroke='none' style='cursor:pointer'/>
-    <rect id='fa-c8_8' x='499' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.09' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_6' x='447' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.07' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_7' x='473' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.10' stroke='none' style='cursor:pointer'/>
+    <rect id='fa-c8_8' x='499' y='561' width='24' height='24' rx='2' fill='currentColor' fill-opacity='0.10' stroke='none' style='cursor:pointer'/>
     <rect id='fa-ligne' x='289' width='236' height='26' rx='3' fill='none' stroke='#f59e0b' stroke-width='2' pointer-events='none'/>
-    <text x='546' y='366' stroke='none' font-size='12' opacity='0.8'>lignes : les mots qui lisent</text>
+    <text x='546' y='366' stroke='none' font-size='12' opacity='0.8'>lignes : les questions</text>
     <text x='546' y='382' stroke='none' font-size='12' opacity='0.8'>(leurs requêtes)</text>
-    <text x='546' y='414' stroke='none' font-size='12' opacity='0.8'>colonnes : les mots lus</text>
+    <text x='546' y='414' stroke='none' font-size='12' opacity='0.8'>colonnes : les réponses</text>
     <text x='546' y='430' stroke='none' font-size='12' opacity='0.8'>(leurs clés et valeurs)</text>
     <text x='546' y='462' stroke='none' font-size='12' opacity='0.8'>triangle vide : le masque;</text>
     <text x='546' y='478' stroke='none' font-size='12' opacity='0.8'>un mot ne lit pas</text>
     <text x='546' y='494' stroke='none' font-size='12' opacity='0.8'>les mots qui le suivent</text>
-    <text x='230' y='473.0' text-anchor='end' stroke='none' font-size='12' opacity='0.8'>lecteurs →</text>
+    <text x='230' y='473.0' text-anchor='end' stroke='none' font-size='12' opacity='0.8'>questions →</text>
   </g>
 </svg>
 <script>
 (() => {
-  const D = {"mots": ["Le", "chat", "noir", "qui", "dormait", "sur", "le", "tapis", "s'est"], "w": [[1.0], [0.7, 0.3], [0.1, 0.8, 0.1], [0.05, 0.75, 0.1, 0.1], [0.03, 0.2, 0.05, 0.62, 0.1], [0.05, 0.05, 0.05, 0.1, 0.65, 0.1], [0.05, 0.03, 0.02, 0.05, 0.15, 0.6, 0.1], [0.02, 0.05, 0.02, 0.02, 0.1, 0.15, 0.55, 0.09], [0.04, 0.55, 0.07, 0.05, 0.09, 0.03, 0.04, 0.08, 0.05]], "x": [45, 124, 203, 282, 361, 440, 519, 598, 677], "gy": 352, "case": 26};
+  const D = {"mots": ["Le", "chat", "noir", "qui", "dormait", "sur", "la", "chaise", "s'est"], "w": [[1.0], [0.7, 0.3], [0.1, 0.8, 0.1], [0.05, 0.75, 0.1, 0.1], [0.03, 0.2, 0.05, 0.62, 0.1], [0.05, 0.05, 0.05, 0.1, 0.65, 0.1], [0.05, 0.03, 0.02, 0.05, 0.15, 0.6, 0.1], [0.02, 0.05, 0.02, 0.02, 0.1, 0.15, 0.55, 0.09], [0.08, 0.60, 0.04, 0.03, 0.08, 0.02, 0.03, 0.06, 0.06]], "x": [45, 124, 203, 282, 361, 440, 519, 598, 677], "gy": 352, "case": 26};
   const fig = document.querySelector("svg.figure-auto");
   const $ = id => fig.querySelector("#" + id);
   const choisir = i => {
@@ -1804,17 +1819,31 @@ ancienne, entre deux phrases, que nous verrons
 </script>
 ```
 
-L'auto-attention. En haut et en bas, la même phrase : chaque mot y joue les
-deux rôles, livre (en haut) et lecteur (en bas). Cliquez un mot de la rangée du
-bas, ou une ligne du tableau : il lit les mots qui le précèdent, et lui-même;
-ceux qui le suivent lui sont cachés. Le lecteur, qui porte la requête, est en
-orange; les poids sont en gris, et le mot le plus lu, celui dont la clé
-correspond, passe en bleu. Le tableau range les mêmes
-poids avec la phrase sur les deux axes, et la ligne encadrée est celle du
-lecteur choisi.
+L'auto-attention. En haut et en bas, la même phrase : chaque mot y fait les
+deux, il répond aux questions des autres par sa clé (en haut) et pose la
+sienne, sa requête (en bas). Cliquez un mot de la rangée du bas, ou une ligne
+du tableau : il lit les mots qui le précèdent, et lui-même; ceux qui le
+suivent lui sont cachés. Le mot qui pose sa question est en orange; les poids
+sont en gris, et le mot le plus lu, celui dont la clé répond le mieux, passe en
+bleu. Le tableau, le motif d'attention, range les mêmes poids avec la phrase
+sur les deux axes, et la ligne encadrée est celle du mot choisi.
 Les poids sont choisis pour l'illustration; ceux d'un vrai modèle viennent plus
 bas.
 :::
+
+Le triangle vide de la figure [-@fig-auto] est le **masque causal**
+(*causal mask*). Il découle de ce que chaque position prédit le mot suivant.
+La position de « chat » sert à prédire « noir » : si elle pouvait lire
+« noir », il lui suffirait de le recopier, et le modèle n'apprendrait rien.
+Chaque jeton ne lit donc que ceux qui le précèdent, et lui-même. À la
+génération, d'ailleurs, les jetons suivants n'existent pas encore : le modèle
+écrit de gauche à droite.
+
+La vidéo ([11:09](https://www.youtube.com/watch?v=eMlx5fFNoYc&t=669s)) range
+ce tableau dans l'autre sens : un mot qui pose sa question par colonne, un mot
+qui répond par ligne; son triangle vide est donc en bas à gauche. Nous suivons
+l'article original [@vaswani2017attention], qui met les questions en lignes.
+C'est le même tableau, retourné sur sa diagonale.
 
 Pour faire le calcul de tous les jetons d'un coup, on empile leurs vecteurs en
 matrices, une ligne par jeton : $Q = XW_Q$, $K = XW_K$ et $V = XW_V$, toutes
@@ -1823,16 +1852,12 @@ trois tirées de la même phrase $X$ :
 $$\mathrm{Attention}(Q, K, V) = \underbrace{\mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d}}\right)}_{\text{les poids : où regarder}} \; \underbrace{V\vphantom{\left(\frac{QK^\top}{\sqrt{d}}\right)}}_{\text{quoi transmettre}}$$
 
 Le produit $QK^\top$ est le tableau de la figure [-@fig-auto], avant le
-softmax : une ligne par mot qui lit, une colonne par mot lu, et dans chaque
-case le score d'une paire. C'est là que la phrase est comparée à elle-même.
-
-Le même argument explique le triangle vide de la figure [-@fig-auto], le
-**masque causal** (*causal mask*). La position de « chat » sert à prédire
-« noir » : si elle pouvait lire « noir », il lui suffirait de le recopier, et le
-modèle n'apprendrait rien. Chaque jeton ne lit donc que ceux qui le précèdent,
-et lui-même : on met le score des jetons suivants à $-\infty$ avant le
-softmax, ce qui leur donne un poids nul. À la génération, d'ailleurs, ces
-jetons n'existent pas encore : le modèle écrit de gauche à droite.
+softmax : une ligne par requête, une colonne par clé, et dans chaque case le
+score d'une paire. C'est là que la phrase est comparée à elle-même. Le masque
+s'applique à ce tableau : on met à $-\infty$ le score des jetons suivants,
+au-dessus de la diagonale, et le softmax leur donne un poids nul. Chaque ligne
+du résultat est la moyenne des valeurs pondérée par les poids de cette ligne :
+la correction d'un jeton, avant d'être agrandie à la taille du plongement.
 
 Un dernier détail : la division par $\sqrt{d}$, où $d$ est la dimension des
 vecteurs, empêche les scores de grandir avec la dimension, ce qui rendrait le
@@ -1861,19 +1886,24 @@ code_attention
 (attention,) = executer(code_attention, {"np": np}, "attention")
 ```
 
-### Une attention construite à la main
+### Une attention construite à la main {#a-la-main}
 
 Dans la figure [-@fig-calcul], nous avons écrit les requêtes, les clés et les
 valeurs directement. Dans un vrai modèle, ce qu'encodent les matrices
 apprises est difficile à lire. Écrivons cette fois les matrices
-elles-mêmes, en code, pour une autre phrase. Chaque mot de la phrase « le chat noir dort sur le tapis »
-est codé par sa catégorie grammaticale : déterminant, nom, adjectif, verbe ou
-préposition. Une matrice $M$ dit quelle catégorie en « cherche » quelle autre :
-un adjectif cherche un nom (pour s'accorder), un verbe cherche un nom (son
-sujet), un nom cherche un déterminant. Le score entre deux mots est alors
+elles-mêmes, en code, pour une autre phrase. Chaque mot de la phrase « le chat
+noir dort sur le tapis » est codé par sa catégorie grammaticale : déterminant,
+nom, adjectif, verbe ou préposition. Une matrice $M$ dit quelle question pose
+chaque catégorie : l'adjectif cherche le nom qu'il qualifie (pour
+s'accorder), le verbe cherche son sujet, un nom lui aussi, et le nom cherche
+son déterminant.
+C'est, à l'envers, l'exemple de la vidéo : en anglais, l'adjectif précède le
+nom, et c'est le nom qui cherche ses adjectifs; en français, l'adjectif suit
+souvent le nom, et c'est lui qui le cherche. Le score entre deux mots est
 $x_i M x_j^\top$, ce qui revient à prendre $W_Q = M$ et $W_K = I$, la matrice
-identité : la clé d'un mot est sa catégorie, sa requête la catégorie qu'il
-cherche. Les valeurs sont les catégories elles-mêmes ($W_V = I$).
+identité : la clé d'un mot, sa réponse, est sa catégorie; sa requête, la
+catégorie qu'il cherche. Les valeurs sont les catégories elles-mêmes
+($W_V = I$).
 
 Ce code est modifiable : changez la phrase ou les valeurs de $M$, puis cliquez
 hors de l'éditeur, et observez l'effet sur la figure plus bas.
@@ -1928,11 +1958,11 @@ sur celui qu'il cherche, **quelle que soit la distance**. « dort » trouve
 Et le coût ne dépend pas de la distance : contrairement au n-gramme, allonger
 le contexte n'ajoute aucun paramètre.
 
-On résume souvent toute l'attention d'une phrase en un seul tableau : une ligne
-par mot qui regarde, une colonne par mot regardé, et les poids en pourcentage.
-La ligne du mot choisi plus haut est celle de la figure; le triangle vide en
-haut à droite, c'est le masque causal. Nous lirons plus bas des tableaux
-semblables, ceux d'un vrai modèle.
+Voici le motif d'attention de toute la phrase, comme dans la
+figure [-@fig-auto] : une ligne par mot qui pose sa question, une colonne par
+mot qui répond, et les poids en pourcentage. La ligne du mot choisi plus haut
+est celle des arcs; le triangle vide en haut à droite, c'est le masque causal.
+Nous lirons [plus bas](#qwen) les motifs d'un vrai modèle.
 
 ```python {.marimo}
 carte([m for m, _ in PHRASE],
@@ -1944,14 +1974,193 @@ l'attention, telle quelle, ne sait pas lequel vient en premier. Elle traite le
 contexte comme un **ensemble**, sans ordre. Il faudra lui donner la
 [position](#position) de chaque jeton.
 
-### Plusieurs têtes
+### Plusieurs têtes {#tetes}
 
-Une seule attention ne peut chercher qu'une chose à la fois. Un transformeur en
-calcule plusieurs en parallèle, avec des matrices différentes : ce sont les
-**têtes d'attention** (*attention heads*). L'une peut suivre l'accord
-grammatical, une autre la référence d'un pronom, une autre encore la structure
-d'un bloc de code. Leurs résultats sont mis bout à bout, puis combinés par une
-dernière multiplication matricielle.
+Tout ce que nous avons décrit forme une seule **tête d'attention**
+(*attention head*) : une question par mot, une seule façon de choisir qui
+écouter. Or un mot a souvent besoin de plusieurs informations à la fois.
+Notre tête a trouvé le sujet de « s'est », et sa correction dit « masculin » :
+la sortie sait qu'il faut « réveillé » plutôt que « réveillée ». Mais pourquoi
+« réveillé », plutôt qu'« assis » ou « levé », eux aussi au masculin? La
+réponse est dans un autre mot, « dormait » : qui dormait se réveille. C'est
+une autre question, « Que faisait mon sujet? », et une autre réponse. La même
+tête pourrait viser à la fois la clé de « chat » et celle de « dormait », mais
+elle n'en rapporterait qu'un mélange, une seule correction, où le masculin de
+« chat » et le sommeil de « dormait » arriveraient fondus ensemble, chacun à
+moitié. Mieux vaut une deuxième tête, avec sa propre question : la première
+demande « Quel mot est mon sujet? » et trouve « chat »; la seconde demande
+« Que faisait mon sujet? » et trouve « dormait ». De même, « avocat » a besoin
+d'une tête qui regarde « juge » ou « salade », et un pronom, d'une tête qui
+retrouve le nom qu'il remplace.
+
+Un transformeur calcule donc plusieurs attentions en parallèle, avec des
+matrices différentes : c'est l'**attention multi-têtes** (*multi-head
+attention*). Chaque tête a sa propre requête, et aussi ses propres clés et
+valeurs : chacune décrit les mots à sa façon, selon ce qu'elle cherche. L'une
+peut suivre l'accord grammatical, une autre la référence d'un pronom, une autre
+encore la structure d'un bloc de code. Chaque tête propose sa correction,
+entière plutôt qu'à moitié, et toutes s'additionnent au vecteur du mot : dans
+notre phrase, le masculin de la première et le sommeil de la seconde font
+ensemble « réveillé » (figure [-@fig-tetes]). (En pratique, on met leurs
+résultats bout à bout, puis une dernière multiplication matricielle les ramène
+à la taille du plongement : cela revient au même.) GPT-3, dont la vidéo donne
+les chiffres, a 96 têtes dans chacun de ses 96 blocs.
+
+<!-- figure : deux têtes -->
+
+::: {#fig-tetes}
+
+```{=html}
+<svg class="figure-tetes" viewBox="0 0 720 384" role="img"
+     aria-label="Deux têtes d'attention pour « s'est », dans « Le chat noir qui dormait sur la chaise s'est ». La tête 1 demande « Quel mot est mon sujet? » : ses poids vont surtout à « chat » (60 %), et sa correction dit que le sujet est masculin. La tête 2 demande « Que faisait mon sujet? » : ses poids vont surtout à « dormait » (62 %), et sa correction dit que le sujet dormait. Les deux corrections s'ajoutent au plongement de « s'est ». La sortie choisit alors réveillé à 89 %; avec la seule tête 1, elle hésite entre réveillé, levé et assis; avec la seule tête 2, entre réveillé et réveillée."
+     style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
+  <defs><marker id="fleche-tet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+  <g fill="currentColor" stroke="currentColor">
+    <g id='ft-t0'>
+    <text x='16' y='50' stroke='none' font-size='14' font-weight='600'>tête 1 : <tspan fill='#f59e0b'>« Quel mot est mon sujet? »</tspan></text>
+    <path d='M472,110 Q256.0,45.8 40,110' fill='none' stroke-linecap='round' stroke-width='2.0' stroke-opacity='0.26'/>
+    <path d='M472,110 Q283.0,52.9 94,110' fill='none' stroke-linecap='round' stroke-width='7.0' stroke-opacity='0.56'/>
+    <path d='M472,110 Q310.0,59.9 148,110' fill='none' stroke-linecap='round' stroke-width='1.6' stroke-opacity='0.24'/>
+    <path d='M472,110 Q337.0,66.9 202,110' fill='none' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.22'/>
+    <path d='M472,110 Q364.0,73.9 256,110' fill='none' stroke-linecap='round' stroke-width='1.8' stroke-opacity='0.25'/>
+    <path d='M472,110 Q391.0,80.9 310,110' fill='none' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.22'/>
+    <path d='M472,110 Q418.0,88.0 364,110' fill='none' stroke-linecap='round' stroke-width='1.4' stroke-opacity='0.22'/>
+    <path d='M472,110 Q445.0,95.0 418,110' fill='none' stroke-linecap='round' stroke-width='1.6' stroke-opacity='0.24'/>
+    <text x='40' y='125' text-anchor='middle' stroke='none' font-size='14'>Le</text>
+    <text x='40' y='140' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>10 %</text>
+    <text x='94' y='125' text-anchor='middle' stroke='none' font-size='14' fill='#3b82f6' font-weight='bold'>chat</text>
+    <text x='94' y='140' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>60 %</text>
+    <text x='148' y='125' text-anchor='middle' stroke='none' font-size='14'>noir</text>
+    <text x='148' y='140' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>6 %</text>
+    <text x='202' y='125' text-anchor='middle' stroke='none' font-size='14'>qui</text>
+    <text x='256' y='125' text-anchor='middle' stroke='none' font-size='14'>dormait</text>
+    <text x='256' y='140' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>8 %</text>
+    <text x='310' y='125' text-anchor='middle' stroke='none' font-size='14'>sur</text>
+    <text x='364' y='125' text-anchor='middle' stroke='none' font-size='14'>la</text>
+    <text x='418' y='125' text-anchor='middle' stroke='none' font-size='14'>chaise</text>
+    <text x='418' y='140' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>6 %</text>
+    <text x='472' y='125' text-anchor='middle' stroke='none' font-size='14' fill='#f59e0b' font-weight='bold'>s&#39;est</text>
+    <line x1='492' y1='120' x2='516' y2='120' stroke-width='1.5' marker-end='url(#fleche-tet)'/>
+    <rect x='518' y='101' width='186' height='38' rx='7' fill='#a855f7' fill-opacity='0.18' stroke='#a855f7' stroke-width='1.6'/>
+    <text x='611' y='116' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>correction 1</text>
+    <text x='611' y='132' text-anchor='middle' stroke='none' font-size='12' fill='#a855f7'>le sujet est masculin</text>
+    </g>
+    <line x1='16' y1='149' x2='704' y2='149' stroke-width='1' opacity='0.15'/>
+    <g id='ft-t1'>
+    <text x='16' y='162' stroke='none' font-size='14' font-weight='600'>tête 2 : <tspan fill='#f59e0b'>« Que faisait mon sujet? »</tspan></text>
+    <path d='M472,221 Q256.0,156.8 40,221' fill='none' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.22'/>
+    <path d='M472,221 Q283.0,163.9 94,221' fill='none' stroke-linecap='round' stroke-width='2.2' stroke-opacity='0.27'/>
+    <path d='M472,221 Q310.0,170.9 148,221' fill='none' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.22'/>
+    <path d='M472,221 Q337.0,177.9 202,221' fill='none' stroke-linecap='round' stroke-width='1.8' stroke-opacity='0.25'/>
+    <path d='M472,221 Q364.0,184.9 256,221' fill='none' stroke-linecap='round' stroke-width='7.2' stroke-opacity='0.57'/>
+    <path d='M472,221 Q391.0,191.9 310,221' fill='none' stroke-linecap='round' stroke-width='1.4' stroke-opacity='0.22'/>
+    <path d='M472,221 Q418.0,199.0 364,221' fill='none' stroke-linecap='round' stroke-width='1.3' stroke-opacity='0.22'/>
+    <path d='M472,221 Q445.0,206.0 418,221' fill='none' stroke-linecap='round' stroke-width='1.5' stroke-opacity='0.23'/>
+    <text x='40' y='236' text-anchor='middle' stroke='none' font-size='14'>Le</text>
+    <text x='94' y='236' text-anchor='middle' stroke='none' font-size='14'>chat</text>
+    <text x='94' y='251' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>12 %</text>
+    <text x='148' y='236' text-anchor='middle' stroke='none' font-size='14'>noir</text>
+    <text x='202' y='236' text-anchor='middle' stroke='none' font-size='14'>qui</text>
+    <text x='202' y='251' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>8 %</text>
+    <text x='256' y='236' text-anchor='middle' stroke='none' font-size='14' fill='#3b82f6' font-weight='bold'>dormait</text>
+    <text x='256' y='251' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>62 %</text>
+    <text x='310' y='236' text-anchor='middle' stroke='none' font-size='14'>sur</text>
+    <text x='364' y='236' text-anchor='middle' stroke='none' font-size='14'>la</text>
+    <text x='418' y='236' text-anchor='middle' stroke='none' font-size='14'>chaise</text>
+    <text x='418' y='251' text-anchor='middle' stroke='none' font-size='11' opacity='0.8'>5 %</text>
+    <text x='472' y='236' text-anchor='middle' stroke='none' font-size='14' fill='#f59e0b' font-weight='bold'>s&#39;est</text>
+    <line x1='492' y1='231' x2='516' y2='231' stroke-width='1.5' marker-end='url(#fleche-tet)'/>
+    <rect x='518' y='212' width='186' height='38' rx='7' fill='#a855f7' fill-opacity='0.18' stroke='#a855f7' stroke-width='1.6'/>
+    <text x='611' y='227' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>correction 2</text>
+    <text x='611' y='243' text-anchor='middle' stroke='none' font-size='12' fill='#a855f7'>le sujet dormait</text>
+    </g>
+    <line x1='16' y1='260' x2='704' y2='260' stroke-width='1' opacity='0.15'/>
+    <text x='16' y='286' stroke='none' font-size='14' font-weight='600'>les corrections s&#39;ajoutent au plongement de « s&#39;est »</text>
+    <rect x='16' y='296' width='112' height='38' rx='7' fill='none' stroke-width='1.6'/>
+    <text x='72' y='311' text-anchor='middle' stroke='none' font-size='13'>plongement</text>
+    <text x='72' y='327' text-anchor='middle' stroke='none' font-size='13'>de « s&#39;est »</text>
+    <g id='ft-p0'>
+    <circle cx='146' cy='315' r='11' fill='none' stroke-width='1.6'/>
+    <text x='146' y='320.5' text-anchor='middle' stroke='none' font-size='16' font-weight='bold'>+</text>
+    <rect x='164' y='296' width='106' height='38' rx='7' fill='#a855f7' fill-opacity='0.18' stroke='#a855f7' stroke-width='1.6'/>
+    <text x='217' y='311' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>correction 1</text>
+    <text x='217' y='327' text-anchor='middle' stroke='none' font-size='12' fill='#a855f7'>masculin</text>
+    </g>
+    <g id='ft-p1'>
+    <circle cx='288' cy='315' r='11' fill='none' stroke-width='1.6'/>
+    <text x='288' y='320.5' text-anchor='middle' stroke='none' font-size='16' font-weight='bold'>+</text>
+    <rect x='306' y='296' width='106' height='38' rx='7' fill='#a855f7' fill-opacity='0.18' stroke='#a855f7' stroke-width='1.6'/>
+    <text x='359' y='311' text-anchor='middle' stroke='none' font-size='13' font-weight='bold'>correction 2</text>
+    <text x='359' y='327' text-anchor='middle' stroke='none' font-size='12' fill='#a855f7'>il dormait</text>
+    </g>
+    <line x1='412' y1='315' x2='434' y2='315' stroke-width='1.5' marker-end='url(#fleche-tet)'/>
+    <rect x='436' y='296' width='84' height='38' rx='7' fill='none' stroke-width='1.6'/>
+    <text x='478' y='311' text-anchor='middle' stroke='none' font-size='13'>sortie</text>
+    <text x='478' y='327' text-anchor='middle' stroke='none' font-size='13'>et softmax</text>
+    <line x1='520' y1='315' x2='540' y2='315' stroke-width='1.5' marker-end='url(#fleche-tet)'/>
+    <text id='ft-m0' x='546' y='298' stroke='none' font-size='13' font-weight='bold'>réveillé</text>
+    <rect x='620' y='287' width='62' height='12' rx='2' fill='currentColor' fill-opacity='0.08' stroke='none'/>
+    <rect id='ft-b0' x='620' y='287' width='55.2' height='12' rx='2' fill='currentColor' fill-opacity='0.55' stroke='none'/>
+    <text id='ft-v0' x='716' y='298' text-anchor='end' stroke='none' font-size='12' font-weight='bold'>89 %</text>
+    <text id='ft-m1' x='546' y='317' stroke='none' font-size='13'>réveillée</text>
+    <rect x='620' y='306' width='62' height='12' rx='2' fill='currentColor' fill-opacity='0.08' stroke='none'/>
+    <rect id='ft-b1' x='620' y='306' width='5.0' height='12' rx='2' fill='currentColor' fill-opacity='0.55' stroke='none'/>
+    <text id='ft-v1' x='716' y='317' text-anchor='end' stroke='none' font-size='12'>8 %</text>
+    <text id='ft-m2' x='546' y='336' stroke='none' font-size='13'>levé</text>
+    <rect x='620' y='325' width='62' height='12' rx='2' fill='currentColor' fill-opacity='0.08' stroke='none'/>
+    <rect id='ft-b2' x='620' y='325' width='1.2' height='12' rx='2' fill='currentColor' fill-opacity='0.55' stroke='none'/>
+    <text id='ft-v2' x='716' y='336' text-anchor='end' stroke='none' font-size='12'>2 %</text>
+    <text id='ft-m3' x='546' y='355' stroke='none' font-size='13'>assis</text>
+    <rect x='620' y='344' width='62' height='12' rx='2' fill='currentColor' fill-opacity='0.08' stroke='none'/>
+    <rect id='ft-b3' x='620' y='344' width='0.6' height='12' rx='2' fill='currentColor' fill-opacity='0.55' stroke='none'/>
+    <text id='ft-v3' x='716' y='355' text-anchor='end' stroke='none' font-size='12'>1 %</text>
+    <text id='ft-msg' x='16' y='376' stroke='none' font-size='13'>Les deux têtes : un sujet masculin qui dormait, d&#39;où « réveillé ».</text>
+  </g>
+</svg>
+<div style="display:flex;gap:.4rem;justify-content:center;margin-top:.3rem;flex-wrap:wrap">
+  <button type="button" class="btn btn-sm bouton-figure" id="ftb-aucune" aria-pressed="false">Aucune tête</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="ftb-t1" aria-pressed="false">Tête 1 seule</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="ftb-t2" aria-pressed="false">Tête 2 seule</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="ftb-deux" aria-pressed="true">Les deux têtes</button>
+</div>
+<script>
+(() => {
+  const D = {"P": {"aucune": [25, 25, 25, 25], "t1": [33, 3, 32, 32], "t2": [47, 47, 4, 2], "deux": [89, 8, 2, 1]}, "msg": {"aucune": "Sans attention, le plongement de « s'est » ne sait rien du contexte : la sortie hésite.", "t1": "Tête 1 seule : la sortie sait que le sujet est masculin, mais pas ce qu'il faisait.", "t2": "Tête 2 seule : la sortie sait que le sujet dormait, mais pas son genre.", "deux": "Les deux têtes : un sujet masculin qui dormait, d'où « réveillé »."}, "actives": {"aucune": [0, 0], "t1": [1, 0], "t2": [0, 1], "deux": [1, 1]}, "bl": 62, "boutons": ["aucune", "t1", "t2", "deux"]};
+  const fig = document.querySelector("svg.figure-tetes");
+  const $ = id => fig.querySelector("#" + id);
+  const choisir = k => {
+    D.actives[k].forEach((on, h) => {
+      $("ft-t" + h).setAttribute("opacity", on ? "1" : "0.22");
+      $("ft-p" + h).setAttribute("opacity", on ? "1" : "0.22");
+    });
+    const p = D.P[k], max = p.indexOf(Math.max(...p));
+    p.forEach((v, j) => {
+      $("ft-b" + j).setAttribute("width", (D.bl * v / 100).toFixed(1));
+      $("ft-v" + j).textContent = v + " %";
+      const g = k !== "aucune" && j === max ? "bold" : "normal";
+      $("ft-m" + j).setAttribute("font-weight", g);
+      $("ft-v" + j).setAttribute("font-weight", g);
+    });
+    $("ft-msg").textContent = D.msg[k];
+    D.boutons.forEach(b => document.getElementById("ftb-" + b)
+      .setAttribute("aria-pressed", b === k ? "true" : "false"));
+  };
+  D.boutons.forEach(b => document.getElementById("ftb-" + b).addEventListener("click", () => choisir(b)));
+})();
+</script>
+```
+
+Deux têtes, deux questions. En haut, la tête 1 de « s'est » demande « Quel mot
+est mon sujet? » : ses poids, en gris, vont surtout à « chat », et sa
+correction (en violet) dit que le sujet est masculin. Au milieu, la tête 2
+demande « Que faisait mon sujet? » : ses poids vont surtout à « dormait », et
+sa correction dit que le sujet dormait. En bas, les deux corrections
+s'ajoutent au plongement de « s'est ». Cliquez les boutons pour retirer une
+tête : sans la tête 1, la sortie hésite entre « réveillé » et « réveillée »;
+sans la tête 2, entre « réveillé », « levé » et « assis ». Il faut les deux
+pour choisir « réveillé ». Les poids et les probabilités, limitées à ces quatre
+mots, sont choisis pour l'illustration.
+:::
 
 ### Avant l'auto-attention : l'attention entre deux phrases {#attention-croisee}
 
@@ -1976,7 +2185,7 @@ choisir où regarder. Pour traduire « the black cat woke up », il faut lire
      aria-label="L'attention entre deux phrases. En haut, la phrase anglaise The black cat woke up; en bas, la traduction en cours, Le chat noir s'est réveillé. Pour écrire « noir », le traducteur regarde surtout « black », qui vient avant « cat » en anglais."
      style="width:100%;max-width:720px;display:block;margin:auto;font-size:16px">
   <g fill="currentColor" stroke="currentColor">
-    <text x='16' y='24' stroke='none' font-size='13' font-weight='600'>la phrase à traduire : chaque mot offre sa <tspan fill='#3b82f6'>clé</tspan></text>
+    <text x='16' y='24' stroke='none' font-size='13' font-weight='600'>la phrase à traduire : chaque mot répond par sa <tspan fill='#3b82f6'>clé</tspan></text>
     <text x='16' y='244' stroke='none' font-size='13' font-weight='600'>la traduction en cours : le mot qu'on écrit porte la <tspan fill='#f59e0b'>requête</tspan>; en gris, les poids (cliquez un mot)</text>
     <line id='fx-a0' x1='0' y1='178' x2='110' y2='82' stroke-linecap='round'/>
     <text id='fx-p0' x='110' y='50' text-anchor='middle' stroke='none' font-size='12'></text>
@@ -2053,8 +2262,8 @@ change de place d'une langue à l'autre. Les poids sont choisis pour
 l'illustration.
 :::
 
-C'est le mécanisme de cette section, à une différence près : les lecteurs et
-les livres viennent de deux phrases différentes. La requête vient du mot
+C'est le mécanisme de cette section, à une différence près : les questions et
+les réponses viennent de deux phrases différentes. La requête vient du mot
 français qu'on écrit; les clés et les valeurs, des mots anglais. Pour écrire
 « noir », la requête cherche une couleur; la clé de « black » annonce une
 couleur, et sa valeur transmet son sens, « noir ». Cette attention d'une
@@ -2066,8 +2275,9 @@ l'auto-attention.
 
 ## Où est chaque mot : la position {#position}
 
-Nous venons de le constater : l'attention ne voit pas l'ordre. Les deux « le » de « le chat noir dort sur le tapis » avaient exactement le même
-vecteur, et le second ne pouvait pas savoir qu'il suivait « sur ». Il faut donc
+Nous l'avons constaté avec l'[attention construite à la main](#a-la-main) :
+l'attention ne voit pas l'ordre. Les deux « le » de « le chat noir dort sur le
+tapis » avaient exactement le même vecteur, et le second ne pouvait pas savoir qu'il suivait « sur ». Il faut donc
 injecter la **position** dans le calcul. Deux grandes approches existent.
 
 La première, celle du transformeur original [@vaswani2017attention] et de
@@ -2218,8 +2428,10 @@ construits de la même façon :
 
 Deux ingrédients rendent l'empilement stable. Les **connexions résiduelles**
 (*residual connections*) additionnent l'entrée de chaque étape à sa sortie :
-chaque étape ne fait qu'ajouter une correction au vecteur du jeton, au lieu de
-le remplacer. Et une **normalisation** (*layer normalization*) ramène les
+c'est le « + » de la [correction ajoutée](#correction), appliqué partout.
+Chaque étape, attention ou petit réseau, ne fait qu'ajouter une correction au
+vecteur du jeton, au lieu de le remplacer; de bloc en bloc, le vecteur de
+chaque jeton s'enrichit de ce que le contexte lui apprend. Et une **normalisation** (*layer normalization*) ramène les
 vecteurs à une échelle comparable avant chaque étape. Les vrais modèles
 empilent des dizaines de blocs.
 
@@ -2298,7 +2510,7 @@ entièrement déterminées, et le modèle peut les apprendre par cœur. Comme à
 jamais vues, et pour le réussir, il faut bien plus de texte. C'est ce dont
 disposent les vrais modèles.
 
-### Le prix de l'attention
+### Le prix de l'attention {#prix}
 
 L'attention a un coût : chaque jeton se compare à tous ceux qui le précèdent,
 si bien que le calcul croît comme le **carré** de la longueur du contexte.
@@ -2374,8 +2586,8 @@ mo.vstack([
 Plusieurs choses vues depuis la [semaine 1](s01.qmd) se retrouvent ici.
 
 - **Le découpage en jetons.** Malgré un vocabulaire de 151 665 jetons,
-  « dormait » devient deux jetons, `dorm` et `ait`, et « tapis » aussi, `t` et
-  `apis` : ce vocabulaire a surtout été construit sur de l'anglais et du code.
+  « dormait » devient deux jetons, `dorm` et `ait`, et « chaise » aussi, `ch` et
+  `aise` : ce vocabulaire a surtout été construit sur de l'anglais et du code.
   (Ici, l'espace qui précède un mot fait partie de son jeton, au lieu du `▁`
   de [notre BPE](#jetons).)
 - **Le décodage glouton tourne en rond.** Après « Le chat dort. », le modèle
@@ -2385,9 +2597,9 @@ Plusieurs choses vues depuis la [semaine 1](s01.qmd) se retrouvent ici.
   `sum` domine nettement, alors qu'après « Le chat dort sur le », la
   distribution s'étale sur des dizaines de mots plausibles (sol, pont, lit,
   banc…).
-- **Le contexte lointain compte.** Après « Le chat noir qui dormait sur le
-  tapis s'est », le modèle propose « réveillé », au masculin, accordé avec
-  « chat », onze jetons plus tôt. Aucun n-gramme raisonnable ne voit aussi loin.
+- **Le contexte lointain compte.** Après « Le chat noir qui dormait sur la
+  chaise s'est », le modèle propose « réveillé », au masculin, accordé avec
+  « chat », onze jetons plus tôt, et non avec « chaise », pourtant toute proche. Aucun n-gramme raisonnable ne voit aussi loin.
 - **Un modèle de base ne répond pas aux questions.** À « Quelle est la
   capitale du Canada? », il continue comme le ferait une page Web
   (« - 2021 », puis la question répétée), et finit par affirmer que la capitale
@@ -2421,8 +2633,8 @@ mo.vstack([
 
 Comparez les phrases deux à deux. Dans « s'est réveillé », les morceaux
 `ve` et `illé` ne coûtent presque rien : le modèle les attendait. Dans
-« s'est réveillée », le féminin lui coûte 12 bits de plus, soit une
-probabilité environ 4 000 fois plus faible. Même chose pour « jouent »
+« s'est réveillée », le féminin lui coûte 10 bits de plus, soit une
+probabilité plus de 1 000 fois plus faible, malgré « chaise », toute proche. Même chose pour « jouent »
 (0,3 bit) et « joue » (6,6 bits) : le sujet, « Les enfants », est sept jetons
 plus haut, et le modèle accorde. Quant à « le fromage dort . », que le bigramme
 jugeait impossible, il ne l'est plus : le softmax ne donne jamais une
@@ -2431,10 +2643,10 @@ sur « dort »).
 
 ### Son attention
 
-Voici enfin les vraies cartes d'attention de Qwen2.5-0.5B pour la phrase
-« Le chat noir qui dormait sur le tapis s'est réveillé. » : chaque ligne est un
-jeton qui regarde, chaque colonne un jeton regardé, et les nombres sont des
-pourcentages. Les couches et les têtes sont numérotées à partir de 0.
+Voici enfin les vrais motifs d'attention de Qwen2.5-0.5B pour la phrase
+« Le chat noir qui dormait sur la chaise s'est réveillé. » : comme dans la
+figure [-@fig-auto], chaque ligne est un jeton qui pose sa question, chaque
+colonne un jeton qui répond, et les nombres sont des pourcentages. Les couches et les têtes sont numérotées à partir de 0.
 
 ```python {.marimo}
 tete_choisie = mo.ui.dropdown(
@@ -2540,14 +2752,19 @@ fois plus gros, se compte en processeurs graphiques et en argent.
   BPE. Aucun texte n'est hors vocabulaire, mais le modèle ne voit pas
   directement les caractères.
 - Le bigramme prédit le mot suivant à partir du seul plongement du dernier
-  mot. L'attention garde la même sortie, mais lui donne un vecteur enrichi du
-  contexte, quelle que soit la distance : une moyenne des valeurs, pondérée
-  par la correspondance entre la requête du jeton et les clés des autres. La
-  requête et la clé décident où regarder; la valeur, quoi transmettre.
+  mot. L'attention garde la même sortie, mais ajoute à ce plongement une
+  correction tirée du contexte, quelle que soit la distance : une moyenne des
+  valeurs, pondérée par la correspondance entre la requête du jeton, sa
+  question, et les clés des autres, leurs réponses. La requête et la clé
+  décident où regarder; la valeur, quoi transmettre. Une tête pose une seule
+  question; plusieurs têtes posent plusieurs questions séparées, en parallèle
+  (le sujet de « s'est », ce que faisait ce sujet), et leurs corrections
+  s'additionnent.
 - À l'entraînement, chaque position prédit son jeton suivant : chaque mot a
-  donc besoin de son propre vecteur enrichi, et lit ceux qui le précèdent. La
-  phrase se lit elle-même (auto-attention), chaque mot y est à la fois lecteur
-  (sa requête) et livre (sa clé et sa valeur), et le masque causal l'empêche
+  donc besoin de son propre vecteur enrichi, et lit ceux qui le précèdent, et
+  lui-même. La phrase se lit elle-même (auto-attention) : chaque mot y pose sa
+  question (sa requête) et répond à celles des suivants (sa clé et sa valeur),
+  et le masque causal l'empêche
   de lire le mot qu'il doit prédire. Les trois vecteurs sortent de matrices
   apprises, les mêmes pour tous les jetons, par la seule erreur de
   prédiction.
@@ -2604,7 +2821,9 @@ Ce laboratoire demande un vrai Python et télécharge le modèle (environ 1 Go)
 
 ## Pour aller plus loin
 
-Facultatif : l'article de @vaswani2017attention, qui a introduit le
-transformeur; le chapitre « Transformers » de @jurafsky2026slp; les chapitres 3
+Facultatif : la [série de 3Blue1Brown sur l'apprentissage profond](https://www.3blue1brown.com/?topic=neural-networks),
+dont la vidéo de cette semaine est le chapitre 6 (le chapitre 5 présente le
+transformeur dans son ensemble, et le chapitre 7 son petit réseau par jeton); l'article de @vaswani2017attention,
+qui a introduit le transformeur; le chapitre « Transformers » de @jurafsky2026slp; les chapitres 3
 (l'attention), 4 (construire un modèle GPT) et 5 (le pré-entraîner) de
 @raschka2024llm, qui font tout cela en PyTorch.
