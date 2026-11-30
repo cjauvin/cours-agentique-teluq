@@ -1,19 +1,17 @@
 <!-- Mode annotation, pour la relecture par l'auteur. Actif par défaut pour
      l'instant (voir ACTIF_PAR_DEFAUT); ?annoter=non le désactive sur un appareil,
      ?annoter le réactive. On touche un mot (ou on
-     sélectionne un passage), il se surligne, puis le bouton 💬 ouvre un panneau
-     de commentaire; le commentaire part dans une issue du dépôt privé du cours,
+     sélectionne un passage, ou on touche une figure) : il se surligne et une
+     bulle 💬 apparaît juste au-dessus; elle ouvre un panneau de commentaire; le commentaire part dans une issue du dépôt privé du cours,
      préremplie sur GitHub, avec le mot et son paragraphe pour le situer. Aucun
      secret ici : le script ne fait qu'ouvrir un lien vers GitHub. -->
 <style>
   #annoter-bouton {
-    position: fixed; right: 16px; bottom: 16px; z-index: 2000;
-    width: 52px; height: 52px; border-radius: 50%; font-size: 24px;
-    border: 1px solid rgba(127, 127, 127, .6); cursor: pointer;
-    background: var(--bs-body-bg); color: var(--bs-body-color);
-    box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
+    position: absolute; z-index: 2000; padding: 0;
+    width: 44px; height: 44px; border-radius: 50%; font-size: 20px;
+    border: 1px solid rgba(0, 0, 0, .25); cursor: pointer;
+    background: #f59e0b; color: #1e293b; box-shadow: 0 2px 10px rgba(0, 0, 0, .3);
   }
-  #annoter-bouton.avec-passage { background: #f59e0b; color: #1e293b; }
   ::highlight(annoter) { background-color: rgba(245, 158, 11, .45); }
   .annoter-zone { outline: 2px dashed #f59e0b; outline-offset: 3px; }
   #annoter-panneau {
@@ -101,16 +99,6 @@
       return a + "[[" + net(plage.toString()) + "]]" + b;
     };
     const court = (t, n) => { t = net(t).trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
-    // Sans marque : le paragraphe au centre de l'écran.
-    const paragrapheAffiche = () => {
-      const r = main.getBoundingClientRect();
-      for (const y of [0.4, 0.5, 0.3, 0.6].map(f => innerHeight * f)) {
-        const bloc = blocDe(document.elementFromPoint(r.left + r.width / 2, y));
-        if (bloc && main.contains(bloc)) return court(bloc.textContent, 800);
-      }
-      return "";
-    };
-
     // Le mot sous un point de l'écran, ou null si le point n'est pas sur du texte.
     const motA = (x, y) => {
       let n, o;
@@ -139,25 +127,41 @@
       if (window.CSS?.highlights) CSS.highlights.delete("annoter");
       marque?.element?.classList.remove("annoter-zone");
       marque = null;
-      bouton.classList.remove("avec-passage");
+      bouton.hidden = true;
     };
+    // La bulle : au-dessus de la fin du mot ou du passage, au coin d'une figure.
+    const placer = () => {
+      if (!marque) return;
+      const T = 44, larg = document.documentElement.clientWidth;
+      let x, y;
+      if (marque.plage) {
+        const rs = marque.plage.getClientRects(), r = rs[rs.length - 1];
+        if (!r) return;
+        x = r.left + r.width / 2 - T / 2; y = r.top - T - 4;
+      } else {
+        const r = marque.element.getBoundingClientRect();
+        x = r.right - T - 4; y = r.top + 4;
+      }
+      x = Math.max(4, Math.min(x, larg - T - 4));
+      bouton.style.left = (x + scrollX) + "px";
+      bouton.style.top = (Math.max(y, 4 - scrollY) + scrollY) + "px";
+      bouton.hidden = false;
+    };
+    addEventListener("resize", placer);
     const marquer = m => {
       effacer();
       marque = m;
       if (m.plage && window.Highlight && window.CSS?.highlights) CSS.highlights.set("annoter", new Highlight(m.plage));
       m.element?.classList.add("annoter-zone");
-      bouton.classList.add("avec-passage");
+      placer();
     };
-    const enVue = m => {
-      const r = (m.plage || m.element).getBoundingClientRect();
-      return r.bottom > 0 && r.top < innerHeight;
-    };
+    const memeMot = (a, b) => a && b && a.startContainer === b.startContainer && a.startOffset === b.startOffset;
 
     // Un passage sélectionné (iOS efface la sélection quand on touche un bouton : on le garde).
     document.addEventListener("selectionchange", () => {
       const sel = getSelection();
       const texte = sel && sel.toString().trim();
-      if (!texte || panneau.contains(sel.anchorNode) || !main.contains(sel.anchorNode)) return;
+      if (!texte || !panneau.hidden || !main.contains(sel.anchorNode)) return;
       const plage = sel.getRangeAt(0).cloneRange();
       let contexte = "";
       try { contexte = contexteDe(plage); } catch (e) {}
@@ -174,9 +178,10 @@
       const a = appui; appui = null;
       if (!a || a.id !== e.pointerId || Date.now() - a.t > 600 ||
           Math.hypot(e.clientX - a.x, e.clientY - a.y) > 10) return;
-      if (!main.contains(e.target) || e.target.closest(INTERACTIF)) return;
+      if (!panneau.hidden || !main.contains(e.target) || e.target.closest(INTERACTIF)) return;
       if (getSelection()?.toString().trim()) return;
       const plage = motA(e.clientX, e.clientY);
+      if (plage && marque?.type === "mot" && memeMot(plage, marque.plage)) { effacer(); return; }
       if (plage) {
         marquer({ type: "mot", texte: plage.toString(), plage, contexte: contexteDe(plage), section: sectionDe(plage.startContainer) });
         return;
@@ -185,8 +190,11 @@
       if (zone && main.contains(zone)) {
         const fig = zone.closest("figure, svg, .cell-output-display, marimo-island") || zone;
         const texte = fig.getAttribute("aria-label") || fig.querySelector("figcaption")?.textContent || fig.textContent;
+        if (marque?.element === fig) { effacer(); return; }
         marquer({ type: "zone", texte: court(texte, 400), element: fig, section: sectionDe(fig) });
+        return;
       }
+      effacer();
     }, true);
 
     const bouton = document.createElement("button");
@@ -195,6 +203,7 @@
     bouton.title = "Commenter";
     bouton.setAttribute("aria-label", "Commenter");
     bouton.textContent = "💬";
+    bouton.hidden = true;
 
     const panneau = document.createElement("div");
     panneau.id = "annoter-panneau";
@@ -211,10 +220,8 @@
     const echapper = t => t.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     let courant = null;
     bouton.addEventListener("click", () => {
-      // Une marque qu'on ne voit plus à l'écran est oubliée : on prend ce qui est affiché.
-      const m = marque && enVue(marque) ? marque : null;
-      courant = m ? { ...m, section: m.section || sectionAffichee() }
-                  : { type: "ecran", texte: paragrapheAffiche(), section: sectionAffichee() };
+      if (!marque) return;
+      courant = { ...marque, section: marque.section || sectionAffichee() };
       panneau.querySelector(".contexte").textContent =
         titrePage + (courant.section ? " › " + courant.section.titre : "");
       const bloc = panneau.querySelector("blockquote");
@@ -229,7 +236,6 @@
 
     const fermer = () => {
       panneau.hidden = true;
-      bouton.hidden = false;
       effacer();
     };
 
@@ -246,8 +252,7 @@
         mot: [`**Mot touché** : « ${cite} »`, `**Dans le paragraphe** : ${c.contexte}`],
         selection: [cite.split("\n").map(l => "> " + l).join("\n"),
           c.contexte && net(c.contexte).length > net(cite).length + 10 ? `**Dans le paragraphe** : ${c.contexte}` : ""],
-        zone: [`**Zone touchée** (figure) : ${cite}`],
-        ecran: [cite ? `**Paragraphe au centre de l'écran** (rien de touché) : ${cite}` : ""],
+        zone: [`**Zone touchée** (figure ou paragraphe, pas un mot précis) : ${cite}`],
       }[c.type].filter(Boolean);
       const corps = [
         `**Page** : [${titrePage}](${adresse})`,
