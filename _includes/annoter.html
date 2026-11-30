@@ -67,13 +67,53 @@
       return choix ? sectionDe(choix) : null;
     };
 
+    // Le bloc (paragraphe, élément de liste, etc.) qui contient un nœud.
+    const BLOCS = "p, li, td, th, figcaption, pre, blockquote, h1, h2, h3, h4, dd, dt";
+    const blocDe = noeud => {
+      const el = noeud && (noeud.nodeType === 1 ? noeud : noeud.parentElement);
+      return el?.closest(BLOCS) || null;
+    };
+    const net = t => t.replace(/\s+/g, " ");
+    // Le paragraphe autour de la sélection, la sélection marquée [[ ]], pour la situer
+    // même quand elle est courte (un mot peut revenir plusieurs fois dans la section).
+    const contexteDe = plage => {
+      const bloc = blocDe(plage.commonAncestorContainer);
+      if (!bloc) return "";
+      const avant = document.createRange();
+      avant.setStart(bloc, 0);
+      avant.setEnd(plage.startContainer, plage.startOffset);
+      const apres = document.createRange();
+      apres.setStart(plage.endContainer, plage.endOffset);
+      apres.setEnd(bloc, bloc.childNodes.length);
+      let a = net(avant.toString()), b = net(apres.toString());
+      if (a.length > 400) a = "…" + a.slice(-400);
+      if (b.length > 400) b = b.slice(0, 400) + "…";
+      return a + "[[" + net(plage.toString()) + "]]" + b;
+    };
+    // Sans sélection : le paragraphe au centre de l'écran.
+    const paragrapheAffiche = () => {
+      const main = document.querySelector("main");
+      if (!main) return "";
+      const r = main.getBoundingClientRect();
+      for (const y of [0.4, 0.5, 0.3, 0.6].map(f => innerHeight * f)) {
+        const bloc = blocDe(document.elementFromPoint(r.left + r.width / 2, y));
+        if (bloc && main.contains(bloc)) {
+          const t = net(bloc.textContent).trim();
+          return t.length > 800 ? t.slice(0, 800) + "…" : t;
+        }
+      }
+      return "";
+    };
+
     // iOS efface la sélection quand on touche un bouton : on garde la dernière.
     let passage = null;
     document.addEventListener("selectionchange", () => {
       const sel = getSelection();
       const texte = sel && sel.toString().trim();
       if (texte && !panneau.contains(sel.anchorNode)) {
-        passage = { texte, section: sectionDe(sel.anchorNode), quand: Date.now() };
+        let contexte = "";
+        try { contexte = contexteDe(sel.getRangeAt(0)); } catch (e) {}
+        passage = { texte, contexte, section: sectionDe(sel.anchorNode), quand: Date.now() };
         bouton.classList.add("avec-passage");
       } else if (passage && Date.now() - passage.quand > 60000) {
         passage = null;
@@ -104,7 +144,8 @@
     bouton.addEventListener("click", () => {
       const p = passage;
       const section = p?.section || sectionAffichee();
-      courant = { texte: p?.texte || "", section };
+      courant = p ? { texte: p.texte, contexte: p.contexte, section }
+                  : { texte: "", contexte: "", ecran: paragrapheAffiche(), section };
       panneau.querySelector(".contexte").textContent =
         titrePage + (section ? " › " + section.titre : "");
       const bloc = panneau.querySelector("blockquote");
@@ -138,6 +179,11 @@
         s ? `**Section** : ${s.titre} (\`#${s.id}\`)` : "",
         "",
         cite ? cite.split("\n").map(l => "> " + l).join("\n") + "\n" : "",
+        // Le paragraphe seulement s'il ajoute quelque chose à la citation.
+        courant.contexte && net(courant.contexte).length > net(cite).length + 10
+          ? "**Dans le paragraphe** : " + courant.contexte + "\n" : "",
+        courant.ecran ? "**Paragraphe au centre de l'écran** (aucune sélection) : " + courant.ecran + "\n" : "",
+        "**Commentaire** :",
         commentaire,
       ].filter((l, i) => l !== "" || i === 3).join("\n");
       const court = commentaire.replace(/\s+/g, " ");
