@@ -150,7 +150,10 @@ vecteurs proches. Cette semaine règle les deux autres. Les **jetons** donnent u
 vocabulaire ouvert, où aucun texte n'est inconnu. L'**attention** permet à
 chaque jeton d'aller chercher l'information dans tout le contexte, quelle que
 soit la distance. Assemblées, ces pièces forment le **transformeur**
-(*transformer*), l'architecture de tous les LLM actuels.
+(*transformer*), l'architecture de tous les LLM actuels. Un transformeur est
+lui aussi un réseau de neurones, simplement plus grand et organisé autrement
+que celui de la semaine 2 : il s'entraîne de la même façon, par descente de
+gradient.
 
 On terminera en ouvrant un vrai modèle de langue, de 494 millions de
 paramètres, pour y retrouver tout ce qu'on a construit depuis trois semaines.
@@ -2351,7 +2354,9 @@ positions. Le second « le » peut maintenant savoir qu'il vient juste après
 
 ## Le transformeur {#transformeur}
 
-On peut maintenant assembler un **transformeur** [@vaswani2017attention].
+On peut maintenant assembler un **transformeur** [@vaswani2017attention]. C'est
+un réseau de neurones, comme ceux de la [semaine 2](s02.qmd#reseau), mais
+organisé en blocs, où l'attention et de petits réseaux alternent.
 
 ::: {#fig-transformeur}
 
