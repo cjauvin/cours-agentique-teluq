@@ -3,8 +3,9 @@
      ?annoter le réactive. On touche un mot (ou on
      sélectionne un passage, ou on touche une figure) : il se surligne et une
      bulle 💬 apparaît juste au-dessus; elle ouvre un panneau de commentaire; le commentaire part dans une issue du dépôt privé du cours,
-     préremplie sur GitHub, avec le mot et son paragraphe pour le situer. Aucun
-     secret ici : le script ne fait qu'ouvrir un lien vers GitHub. -->
+     avec le mot et son paragraphe pour le situer. Sans clé, le script ouvre une
+     issue préremplie sur GitHub; avec une clé collée sur l'appareil (« Clé… »),
+     il la crée directement par l'API. Aucun secret dans ce fichier. -->
 <style>
   #annoter-bouton {
     position: absolute; z-index: 2000; padding: 0;
@@ -35,6 +36,14 @@
     border: 1px solid rgba(127, 127, 127, .6); border-radius: 6px;
   }
   #annoter-panneau .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  #annoter-panneau .actions .cle { margin-right: auto; opacity: .75; }
+  #annoter-panneau .etat { font-size: .85rem; margin-top: 6px; opacity: .85; }
+  #annoter-avis {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 2002;
+    padding: 8px 14px; border-radius: 8px; font-size: .9rem;
+    background: #1e293b; color: #f8fafc; box-shadow: 0 2px 10px rgba(0, 0, 0, .3);
+  }
+  #annoter-avis[hidden] { display: none; }
 </style>
 <script>
   (function () {
@@ -213,9 +222,31 @@
     panneau.innerHTML =
       '<div class="contexte"></div><blockquote></blockquote>' +
       '<textarea placeholder="Votre commentaire…"></textarea>' +
-      '<div class="actions"><button type="button" class="btn btn-sm bouton-figure" data-action="annuler">Annuler</button>' +
+      '<div class="etat" hidden></div>' +
+      '<div class="actions"><button type="button" class="btn btn-sm bouton-figure cle" data-action="cle">Clé…</button>' +
+      '<button type="button" class="btn btn-sm bouton-figure" data-action="annuler">Annuler</button>' +
       '<button type="button" class="btn btn-sm bouton-figure" data-action="envoyer" aria-pressed="true">Envoyer</button></div>';
-    document.body.append(bouton, panneau);
+    const avis = document.createElement("div");
+    avis.id = "annoter-avis";
+    avis.setAttribute("role", "status");
+    avis.hidden = true;
+    document.body.append(bouton, panneau, avis);
+
+    // Envoi silencieux : avec une clé GitHub (jeton à grain fin, limité aux issues du
+    // dépôt privé) collée une fois sur l'appareil. Elle reste dans le navigateur
+    // (localStorage), jamais dans le dépôt ni dans le site. Sans clé : lien prérempli.
+    const CLE_JETON = "annoter-jeton";
+    const jeton = () => { try { return localStorage.getItem(CLE_JETON) || ""; } catch (e) { return ""; } };
+    const API = DEPOT.replace("https://github.com/", "https://api.github.com/repos/") + "/issues";
+    let minuterie = null;
+    const annoncer = texte => {
+      avis.textContent = texte;
+      avis.hidden = false;
+      clearTimeout(minuterie);
+      minuterie = setTimeout(() => { avis.hidden = true; }, 3500);
+    };
+    const etat = panneau.querySelector(".etat");
+    const montrerEtat = html => { etat.innerHTML = html; etat.hidden = !html; };
 
     const echapper = t => t.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     let courant = null;
@@ -229,6 +260,8 @@
       bloc.innerHTML = echapper(montre).replace("[[", "<b>").replace("]]", "</b>");
       bloc.hidden = !montre;
       panneau.querySelector("textarea").value = "";
+      montrerEtat(jeton() ? "" : "Sans clé, Envoyer ouvre GitHub. « Clé… » permet d'envoyer sans quitter la page.");
+      panneau.querySelector('[data-action="cle"]').textContent = jeton() ? "Clé ✓" : "Clé…";
       panneau.hidden = false;
       bouton.hidden = true;
       panneau.querySelector("textarea").focus();
@@ -242,6 +275,15 @@
     panneau.addEventListener("click", e => {
       const action = e.target.closest("[data-action]")?.dataset.action;
       if (action === "annuler") fermer();
+      if (action === "cle") {
+        const v = prompt("Clé GitHub (jeton à grain fin, issues du dépôt privé seulement). " +
+          "Elle reste dans ce navigateur. Laisser vide pour la retirer.", "");
+        if (v === null) return;
+        try { v.trim() ? localStorage.setItem(CLE_JETON, v.trim()) : localStorage.removeItem(CLE_JETON); } catch (e) {}
+        e.target.textContent = jeton() ? "Clé ✓" : "Clé…";
+        montrerEtat(jeton() ? "Clé enregistrée : Envoyer publiera sans quitter la page." : "Clé retirée.");
+        return;
+      }
       if (action !== "envoyer") return;
       const commentaire = panneau.querySelector("textarea").value.trim();
       if (!commentaire) { panneau.querySelector("textarea").focus(); return; }
@@ -263,8 +305,33 @@
       const titre = `${source.replace(/^.*\//, "").replace(/\.qmd$/, "")}${s ? " › " + s.titre : ""} : `
         + (resume.length > 60 ? resume.slice(0, 57) + "…" : resume);
       const url = `${DEPOT}/issues/new?labels=commentaire&title=${encodeURIComponent(titre)}&body=${encodeURIComponent(corps)}`;
-      window.open(url, "_blank", "noopener");
+      if (!jeton()) {
+        window.open(url, "_blank", "noopener");
+        fermer();
+        return;
+      }
+      // Le panneau se ferme tout de suite; en cas d'échec, il revient avec le texte intact.
+      const garde = { courant: c, commentaire };
       fermer();
+      annoncer("Envoi du commentaire…");
+      fetch(API, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + jeton(), "Accept": "application/vnd.github+json" },
+        body: JSON.stringify({ title: titre, body: corps, labels: ["commentaire"] }),
+      }).then(async r => {
+        if (!r.ok) throw new Error(r.status === 401 ? "clé refusée (expirée ou invalide)"
+          : r.status === 403 || r.status === 404 ? "clé sans accès aux issues du dépôt" : "erreur " + r.status);
+        const issue = await r.json();
+        const sansEtiquette = !(issue.labels || []).some(l => l.name === "commentaire");
+        annoncer(`Commentaire envoyé (#${issue.number})` + (sansEtiquette ? ", mais sans l'étiquette « commentaire »" : ""));
+      }).catch(err => {
+        avis.hidden = true;
+        courant = garde.courant;
+        panneau.querySelector("textarea").value = garde.commentaire;
+        panneau.hidden = false;
+        montrerEtat(`Échec de l'envoi : ${echapper(String(err.message || err))}. ` +
+          `<a href="${url}" target="_blank" rel="noopener">Ouvrir sur GitHub</a> à la place.`);
+      });
     });
   })();
 </script>
