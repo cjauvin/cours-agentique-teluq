@@ -1,17 +1,763 @@
-# De la complétion à la conversation
+---
+title: "Des exemples aux consignes"
+engine: marimo
+---
 
-::: {.callout-note}
-Semaine en préparation : ce plan sera remplacé par le contenu.
+```python {.marimo}
+import html
+
+import marimo as mo
+
+ROLES = {"system": "#e9d5ff", "user": "#dbeafe", "assistant": "#bbf7d0"}
+
+
+def bloc_texte(texte):
+    return mo.Html(
+        "<div style='font-family:monospace;font-size:.85em;white-space:pre-wrap;"
+        "background:rgba(127,127,127,.12);padding:6px 10px;border-radius:4px'>"
+        f"{html.escape(texte)}</div>"
+    )
+
+
+def barres(etiquettes, valeurs, largeur=220, couleur="#3b82f6"):
+    lignes = [
+        f"<div style='display:flex;align-items:center;gap:.5em;margin:2px 0'>"
+        f"<code style='width:7.5em;white-space:pre;overflow:hidden'>{html.escape(e)}</code>"
+        f"<div style='background:{couleur};height:1em;width:{max(v, 0) * largeur:.0f}px'></div>"
+        f"<span style='font-size:.85em'>{100 * v:.0f} %</span></div>"
+        for e, v in zip(etiquettes, valeurs)
+    ]
+    return mo.Html("".join(lignes))
+
+
+def courbes(series, haut, largeur=560, hauteur=220, axe_x="pas d'entraînement"):
+    """Plusieurs courbes en SVG : series = [(nom, couleur, valeurs), ...]."""
+    n = max(len(v) for _, _, v in series)
+
+    def px(i):
+        return 44 + i / max(n - 1, 1) * (largeur - 60)
+
+    def py(v):
+        return 12 + (1 - min(v, haut) / haut) * (hauteur - 44)
+
+    pas_y = 1 if haut <= 8 else 2
+    grad = "".join(
+        f"<text x='38' y='{py(v) + 4:.0f}' text-anchor='end' font-size='11'>{v}</text>"
+        for v in range(0, int(haut) + 1, pas_y)
+    )
+    traces = "".join(
+        f"<polyline points='{' '.join(f'{px(i):.1f},{py(v):.1f}' for i, v in enumerate(vals))}' "
+        f"fill='none' stroke='{c}' stroke-width='2'/>"
+        for _, c, vals in series
+    )
+    legende = "".join(
+        f"<text x='{largeur - 14}' y='{24 + 16 * k}' text-anchor='end' font-size='12' fill='{c}'>{html.escape(nom)}</text>"
+        for k, (nom, c, _) in enumerate(series)
+    )
+    return mo.Html(
+        f"<svg viewBox='0 0 {largeur} {hauteur}' fill='currentColor' "
+        f"style='width:100%;max-width:{largeur}px;font-family:sans-serif'>"
+        f"<line x1='44' y1='{py(0)}' x2='{largeur - 10}' y2='{py(0)}' stroke='#94a3b8'/>"
+        f"<line x1='44' y1='12' x2='44' y2='{py(0)}' stroke='#94a3b8'/>{grad}"
+        f"<text x='50' y='16' font-size='11'>bits</text>{traces}{legende}"
+        f"<text x='{largeur / 2}' y='{hauteur - 6}' text-anchor='middle' font-size='11'>{axe_x}</text></svg>"
+    )
+
+
+def jetons_gabarit(morceaux, montrer_perte):
+    """Les jetons d'une conversation, colorés par rôle; les jetons spéciaux encadrés."""
+    spans = []
+    for m in morceaux:
+        j = html.escape(m["jeton"].replace("\n", "⏎"))
+        fond = ROLES[m["role"]]
+        bord = "2px solid #f59e0b" if m["type"] == "special" else "1px solid transparent"
+        attenue = montrer_perte and not m["perte"]
+        spans.append(
+            f"<span title='jeton {m['id']}' style='background:{fond};color:#1e293b;padding:1px 2px;"
+            f"border:{bord};border-radius:3px;font-family:monospace;font-size:.85em;white-space:pre;"
+            f"opacity:{0.3 if attenue else 1}'>{j}</span>"
+        )
+        if m["jeton"].endswith("\n"):
+            spans.append("<span style='flex-basis:100%;height:0'></span>")
+    return mo.Html("<div style='display:flex;flex-wrap:wrap;gap:2px;line-height:1.9'>" + "".join(spans) + "</div>")
+```
+
+{{< include /_includes/code-modifiable.qmd >}}
+
+{{< include /_includes/s04-donnees.qmd >}}
+
+La [semaine 3](../1-predire/s03.qmd#qwen) s'est terminée sur un constat :
+Qwen2.5-0.5B, un vrai modèle de 494 millions de paramètres, accorde les verbes,
+voit loin dans le contexte et connaît une bonne partie du Web, mais il ne
+répond pas aux questions. À « Quelle est la capitale du Canada? », il continue
+la page, comme le ferait n'importe quel document de son corpus. Ce module
+explique comment on passe de ce **modèle de base** (*base model*) à un
+**assistant** qui suit des consignes, puis raisonne et appelle des outils :
+c'est le **post-entraînement** (*post-training*).
+
+Cette semaine, deux façons d'y arriver. La première ne touche pas au modèle :
+on lui montre des exemples dans son contexte, et il les imite. La seconde
+poursuit son entraînement, avec la recette de la [semaine 2](../1-predire/s02.qmd#entropie-croisee),
+sur des paires consigne → réponse. Nous verrons le format de conversation que
+le modèle apprend ainsi, et une technique, LoRA, qui rend ce réglage
+accessible à un ordinateur portable.
+
+À la fin de la semaine, vous saurez :
+
+- expliquer l'apprentissage en contexte, ce que des exemples apprennent au
+  modèle et ce qu'ils ne lui apprennent pas;
+- décrire le réglage fin supervisé : ses données, sa perte, et ce qu'il change
+  au modèle;
+- lire un gabarit de conversation, jeton par jeton, et dire à quoi servent ses
+  jetons spéciaux;
+- expliquer LoRA, et calculer le nombre de paramètres qu'il entraîne.
+
+## Un modèle de base ne suit pas de consignes {#base}
+
+Donnons les mêmes consignes de trois façons. D'abord au modèle de base, telles
+quelles. Puis au modèle de base, mais dans le **gabarit de conversation** que
+nous détaillerons [plus bas](#gabarit) : la consigne est encadrée de balises
+qui disent « voici le message d'un utilisateur; la réponse de l'assistant
+commence ici ». Enfin, dans le même gabarit, à **Qwen2.5-0.5B-Instruct** : le
+même modèle, de la même taille, après son post-entraînement. Les sorties
+ci-dessous ont été calculées à l'avance, en décodage glouton, avec le script
+`outils/precalculer_s04.py` du dépôt.
+
+```python {.marimo}
+_options = {c["consigne"]: i for i, c in enumerate(S04["consignes"])}
+choix_consigne = mo.ui.dropdown(_options, value=list(_options)[1], label="Consigne")
+choix_consigne
+```
+
+```python {.marimo}
+_c = S04["consignes"][choix_consigne.value]
+
+
+def _panneau(titre, sortie):
+    fin = (f"s'arrête sur <code>{html.escape(sortie['arret'])}</code>" if sortie["arret"]
+           else "coupé après 60 jetons")
+    return mo.vstack([mo.Html(f"<b>{titre}</b> <span style='font-size:.85em;opacity:.8'>({fin})</span>"),
+                      bloc_texte(sortie["texte"])])
+
+
+mo.vstack([
+    _panneau("Modèle de base, texte brut", _c["base_brut"]),
+    _panneau("Modèle de base, dans le gabarit", _c["base_gabarit"]),
+    _panneau("Modèle instruit, dans le gabarit", _c["instruit"]),
+])
+```
+
+Devant une consigne brute, le modèle de base fait ce qu'il a appris à faire :
+il continue un document. Il répète la phrase à traduire en boucle, prend
+« Quelle est la capitale du Canada? » pour le titre d'une page (« - 2021 »)
+avant d'affirmer que la capitale est **Toronto**, ou aligne « Chien noir »
+sans fin. Dans le gabarit, ce n'est guère mieux : il recopie la consigne,
+produit des fragments sans rapport (`uale`, `#af`) et ne s'arrête presque
+jamais. On y voit pourtant des lueurs : « The cat is sleeping on the sofa »,
+ou `def square(n): return n * n`. Le modèle sait traduire et écrire du code; il
+ne sait pas qu'on attend de lui une réponse, ni où elle doit s'arrêter.
+
+Le modèle instruit, lui, répond, puis s'arrête de lui-même sur un jeton
+spécial, `<|im_end|>`. Ce sont les mêmes 494 millions de paramètres,
+légèrement modifiés : le comportement a changé bien plus que le modèle. Il
+n'est pas parfait pour autant. C'est un très petit modèle : ses idées de noms
+de chat sont étranges, et deux de ses réponses sont coupées faute de place.
+
+## L'apprentissage en contexte {#icl}
+
+Un modèle de base continue le texte de façon plausible. Il suffit donc de lui
+donner un début de texte dont la suite la plus plausible est la réponse
+voulue. Pour obtenir le contraire d'un mot, on écrit quelques exemples, puis
+le mot :
+
+```text
+chaud → froid
+grand → petit
+lourd →
+```
+
+Après deux lignes du même motif, la suite la plus plausible de la troisième
+est un contraire. C'est l'**apprentissage en contexte** (*in-context
+learning*) : le modèle accomplit une tâche qu'on lui décrit seulement par des
+exemples placés dans son contexte. On parle d'invite à **zéro exemple**
+(*zero-shot*) quand on ne donne que la consigne ou le mot, et d'invite à
+**quelques exemples** (*few-shot*) sinon. Le phénomène a été mis en évidence
+avec GPT-3 [@brown2020gpt3], et c'est lui qui a fait comprendre qu'un modèle
+de langue assez grand pouvait servir à presque n'importe quelle tâche de
+texte. Vous l'avez déjà utilisé : le [TP1](../../travaux/tp1.qmd) place
+chaque question dans un petit gabarit question-réponse, précédée d'un exemple.
+
+Choisissez le nombre d'exemples $k$ : la figure montre l'invite, puis les
+réponses de Qwen2.5-0.5B, le modèle de base, pour six mots qui ne figurent
+jamais parmi les exemples. La courbe donne le taux de bonnes réponses sur 20
+mots, en moyenne sur cinq tirages des exemples.
+
+```python {.marimo}
+choix_k = mo.ui.slider(steps=S04["icl"]["k"], value=2, label="Nombre d'exemples k", show_value=True)
+choix_k
+```
+
+```python {.marimo}
+_i = S04["icl"]["k"].index(choix_k.value)
+_v = S04["icl"]["vitrine"][_i]
+_invite = "".join(f"{a} → {b}\n" for a, b in _v["exemples"]) + "lourd →"
+_lignes = "\n".join(
+    f"| {m} | {r or '(rien)'} | {a} | {'✓' if r == a else '✗'} |" for m, r, a in _v["reponses"]
+)
+_taux = S04["icl"]["reussite"]
+
+
+def _courbe_k(largeur=360, hauteur=170):
+    ks = S04["icl"]["k"]
+    xs = [44 + j / (len(ks) - 1) * (largeur - 64) for j in range(len(ks))]
+
+    def py(v):
+        return 12 + (1 - v) * (hauteur - 44)
+
+    pts = " ".join(f"{x:.1f},{py(t):.1f}" for x, t in zip(xs, _taux))
+    s = [f"<line x1='44' y1='{py(0)}' x2='{largeur - 10}' y2='{py(0)}' stroke='#94a3b8'/>",
+         f"<line x1='44' y1='12' x2='44' y2='{py(0)}' stroke='#94a3b8'/>",
+         f"<polyline points='{pts}' fill='none' stroke='#3b82f6' stroke-width='2'/>"]
+    for v in (0, 0.5, 1):
+        s.append(f"<text x='38' y='{py(v) + 4:.0f}' text-anchor='end' font-size='11'>{100 * v:.0f} %</text>")
+    for j, (x, k) in enumerate(zip(xs, ks)):
+        actif = j == _i
+        s.append(f"<circle cx='{x:.1f}' cy='{py(_taux[j]):.1f}' r='{6 if actif else 3.5}' "
+                 f"fill='{'#f59e0b' if actif else '#3b82f6'}'/>")
+        s.append(f"<text x='{x:.1f}' y='{py(0) + 16}' text-anchor='middle' font-size='11'>{k}</text>")
+    s.append(f"<text x='{(largeur + 34) / 2}' y='{hauteur - 2}' text-anchor='middle' font-size='11'>exemples k</text>")
+    return mo.Html(f"<svg viewBox='0 0 {largeur} {hauteur}' fill='currentColor' "
+                   f"style='width:100%;max-width:{largeur}px;font-family:sans-serif'>{''.join(s)}</svg>")
+
+
+mo.vstack([
+    mo.hstack([
+        mo.vstack([mo.md("**L'invite** (pour le mot « lourd »)"), bloc_texte(_invite)]),
+        mo.vstack([
+            mo.md(f"**Taux de réussite : {100 * _taux[_i]:.0f} %**"),
+            _courbe_k(),
+        ]),
+    ], widths=[1, 1], align="start"),
+    mo.md("| mot | réponse du modèle | attendu | |\n|:--|:--|:--|:--|\n" + _lignes),
+])
+```
+
+Sans exemple, le modèle ne comprend pas ce qu'on attend : il recopie le mot,
+ou écrit n'importe quoi (« 10000 »). Un seul exemple lui montre le format,
+pas encore la tâche : il recopie souvent le mot (« lourd → lourd »). Dès deux
+exemples, plus de la moitié des réponses sont justes, puis le taux monte
+lentement, jusqu'à 64 % avec 16 exemples. Les erreurs qui restent sont
+instructives : « clair → noir » est un contraire raisonnable, mais pas celui
+qu'on attendait, et « propre → propre », avec 16 exemples, rappelle qu'un
+motif bien établi ne garantit rien.
+
+### Pourquoi ça marche {#icl-pourquoi}
+
+Le modèle n'apprend rien, au sens de la [semaine 2](../1-predire/s02.qmd#la-descente-de-gradient) :
+aucun pas de descente de gradient n'a lieu, ses 494 millions de paramètres restent les mêmes, et il a
+tout oublié à la question suivante. Ce qui change, c'est son contexte, et donc
+les corrections que l'[attention](../1-predire/s03.qmd#attention) ajoute aux
+plongements. Le [TP1](../../travaux/tp1.qmd#objectif) en montre un mécanisme : une suite de jetons tirés au
+hasard, que le modèle n'a jamais vue, ne lui coûte presque rien la seconde
+fois. Des têtes d'attention repèrent l'endroit où le motif en cours est déjà
+apparu, et proposent ce qui venait ensuite. On les appelle **têtes
+d'induction** (*induction heads*), et elles semblent jouer un rôle central dans
+l'apprentissage en contexte [@olsson2022induction]. Avec des exemples, le
+motif à continuer n'est plus une copie exacte, mais une relation (« le
+contraire de… »), que le modèle a rencontrée mille fois dans son corpus.
+
+### Ce que les exemples apprennent vraiment {#etiquettes}
+
+Les exemples enseignent-ils la tâche, ou seulement sa forme? Une expérience
+simple permet de le savoir [@min2022rethinking]. On demande au modèle de base
+de classer 30 avis de consommateurs, positifs ou négatifs, dans une invite de
+la forme :
+
+```text
+Avis : Le repas était délicieux et le service impeccable.
+Sentiment : positif
+
+Avis : Ce logiciel plante sans arrêt.
+Sentiment :
+```
+
+Puis on refait l'expérience en donnant aux exemples des étiquettes **inversées**
+(les avis positifs étiquetés « négatif », et l'inverse), et des étiquettes
+**au hasard**. Le modèle choisit l'étiquette la plus probable des deux.
+
+```python {.marimo}
+_e = S04["etiquettes"]
+_entete = "| étiquettes des exemples | " + " | ".join(f"k = {k}" for k in _e["k"]) + " |\n"
+_entete += "|:--|" + "--:|" * len(_e["k"]) + "\n"
+mo.md(_entete + "\n".join(
+    f"| {mode} | " + " | ".join(f"{100 * t:.0f} %" for t in taux) + " |"
+    for mode, taux in _e["modes"].items()
+))
+```
+
+Avec des étiquettes justes, le modèle passe de 83 % sans exemple (il devine
+déjà, d'après le mot « Sentiment », ce qu'on lui demande) à 100 % avec 16
+exemples. Avec des étiquettes **au hasard**, il reste autour de 80 %, à peine
+moins bien que sans exemple : des exemples dont les étiquettes ne veulent rien
+dire apprennent peu de chose sur la tâche, mais ils montrent toujours le
+format et les deux réponses possibles, et le modèle s'appuie pour le reste sur
+ce qu'il sait déjà. Avec des étiquettes **inversées**, en revanche, plus il y
+a d'exemples, plus le modèle suit l'inversion : avec 16 exemples, il ne classe
+plus correctement que 19 % des avis, c'est-à-dire qu'il applique la règle
+inversée quatre fois sur cinq.
+
+Les exemples ne servent donc pas seulement à désigner une tâche connue :
+face à une règle cohérente, même absurde, le modèle finit par la suivre. Un
+exemple faux, dans une invite, n'est pas inoffensif.
+
+### Les limites de l'apprentissage en contexte
+
+- **Il se paie à chaque appel.** Les exemples occupent des jetons du contexte,
+  et on les renvoie à chaque question : le coût et le temps de calcul que vous
+  avez mesurés au [TP1](../../travaux/tp1.qmd#objectif) s'appliquent à chaque fois.
+- **Il est fragile.** L'ordre des exemples, leur choix, la ponctuation du
+  motif changent les résultats, parfois beaucoup.
+- **Il ne crée pas de savoir.** Le modèle ne peut accomplir que des tâches
+  dont il a déjà, en quelque sorte, les pièces. Des exemples de contraires
+  activent ce qu'il sait des contraires; ils ne lui apprennent pas un mot qu'il
+  ignore.
+- **Il ne fait pas un assistant.** Pour chaque nouvelle tâche, il faudrait
+  écrire de nouveaux exemples. On voudrait plutôt un modèle qui comprenne
+  directement « Donne le contraire de lourd. »
+
+Rédiger une bonne invite, avec une consigne claire, une structure et des
+exemples bien choisis, reste un savoir-faire utile, qu'on appelle
+l'**ingénierie des invites** (*prompt engineering*). Nous y reviendrons à la
+[semaine 6](s06.qmd), avec l'invite système d'un agent.
+
+## Le réglage fin supervisé {#sft}
+
+Pour qu'un modèle suive des consignes sans exemples, on poursuit son
+entraînement, exactement comme à la [semaine 2](../1-predire/s02.qmd#entropie-croisee) :
+la même perte, l'entropie croisée sur le jeton suivant, et la même descente de
+gradient. Seules les données changent. Au lieu de pages du Web, on lui montre
+des conversations, chacune formée d'une consigne et d'une bonne réponse :
+
+| consigne | réponse |
+|:--|:--|
+| Quelle est la capitale du Japon? | Tokyo. |
+| Traduis en anglais : « J'aime le café. » | I like coffee. |
+| Corrige : « Les enfant joue dehors. » | Les enfants jouent dehors. |
+
+C'est le **réglage fin supervisé** (*supervised fine-tuning*, SFT) :
+« supervisé » parce que chaque exemple donne la réponse attendue, et
+« réglage fin » (*fine-tuning*) parce qu'on part d'un modèle déjà entraîné,
+qu'on ajuste à petits pas. Les premiers assistants ont été réglés sur
+quelques dizaines de milliers de réponses rédigées par des personnes
+[@ouyang2022instructgpt]; aujourd'hui, une grande partie de ces données est
+produite par d'autres modèles, puis filtrée.
+
+Il faut encore dire au modèle où commence la consigne, où commence la réponse,
+et où elle s'arrête. C'est le rôle du gabarit.
+
+### Le gabarit de conversation {#gabarit}
+
+Un modèle ne voit qu'une suite de jetons; une conversation doit donc être
+écrite comme un texte. Le **gabarit de conversation** (*chat template*) fixe
+ce format. Chaque message y est encadré par deux **jetons spéciaux**
+(*special tokens*), `<|im_start|>` et `<|im_end|>`, et commence par son
+**rôle** :
+
+- `system` : l'**invite système** (*system prompt*), les instructions générales
+  de la personne qui déploie le modèle;
+- `user` : les messages de l'utilisateur;
+- `assistant` : les réponses du modèle.
+
+Voici une conversation de deux tours, découpée par le vrai tokeniseur de Qwen.
+Chaque rôle a sa couleur; les jetons spéciaux sont encadrés en orange. Survolez
+un jeton pour voir son numéro.
+
+```python {.marimo}
+montrer_perte = mo.ui.checkbox(value=False, label="montrer les jetons sur lesquels porte la perte")
+montrer_perte
+```
+
+```python {.marimo}
+jetons_gabarit(S04["gabarit"], montrer_perte.value)
+```
+
+Quelques détails méritent attention.
+
+- **Un jeton spécial est un seul jeton.** `<|im_start|>` porte le numéro
+  151 644 et `<|im_end|>` le numéro 151 645, tout au bout du vocabulaire : ils
+  ont été ajoutés au tokeniseur, et aucun texte ordinaire ne se découpe en eux.
+  Ce sont les marqueurs de début annoncés à la [semaine 1](../1-predire/s01.qmd#bigramme),
+  où le point jouait ce rôle.
+- **Le texte s'arrête au début d'une réponse.** Pour faire parler le modèle,
+  le programme ajoute `<|im_start|>assistant` et un saut de ligne, puis le
+  laisse continuer. Le modèle a appris qu'à cet endroit vient une réponse.
+- **Le modèle décide quand il a fini.** Il a appris à produire `<|im_end|>` à
+  la fin d'une réponse. Le programme qui l'appelle surveille ce jeton et arrête
+  la génération quand il apparaît : c'est pourquoi le modèle instruit, plus
+  haut, s'arrête de lui-même.
+- **Le modèle n'a aucune mémoire.** Au deuxième tour, le programme lui renvoie
+  **toute** la conversation, du message système à la nouvelle question. Le
+  modèle ne se souvient pas du premier tour : il le relit.
+- **Chaque famille de modèles a son gabarit.** Llama, Mistral ou Gemma
+  utilisent d'autres jetons et d'autres rôles. Un modèle ne comprend bien que
+  le gabarit sur lequel il a été réglé.
+
+Le gabarit n'est qu'une fonction qui assemble du texte. La voici; modifiez la
+conversation pour voir le texte que le modèle reçoit vraiment.
+
+```python {.marimo}
+code_gabarit = code_modifiable(r'''
+def gabarit(messages):
+    texte = ""
+    for m in messages:
+        texte += "<|im_start|>" + m["role"] + "\n" + m["content"] + "<|im_end|>\n"
+    return texte + "<|im_start|>assistant\n"
+
+
+gabarit([
+    {"role": "system", "content": "Tu es un assistant concis."},
+    {"role": "user", "content": "Combien de pattes a une araignée?"},
+])
+''')
+code_gabarit
+```
+
+```python {.marimo}
+(gabarit,) = executer(code_gabarit, {}, "gabarit")
+```
+
+### La perte, sur la réponse seulement {#masque}
+
+On veut que le modèle apprenne à **répondre**, pas à écrire des consignes. Au
+réglage fin, on calcule donc la perte sur les seuls jetons de la réponse de
+l'assistant, `<|im_end|>` compris, pour qu'il apprenne aussi à s'arrêter. Les
+autres jetons sont lus, pour donner le contexte, mais leur prédiction n'est
+pas notée. Cochez la case au-dessus de la conversation : seuls les jetons de
+la réponse restent vifs.
+
+C'est tout. Le réglage fin supervisé est un pré-entraînement en miniature, sur
+des données choisies, avec un masque sur la perte.
+
+### Ce que le réglage fin change {#effets}
+
+Comparons, pour une même consigne placée dans le gabarit, la distribution du
+**premier jeton** de la réponse, chez le modèle de base et chez le modèle
+instruit. L'entropie, en bits, mesure l'étalement de la distribution, comme à
+la [semaine 1](../1-predire/s01.qmd#perplexite).
+
+```python {.marimo}
+_options = {d["consigne"]: i for i, d in enumerate(S04["distributions"])}
+choix_distribution = mo.ui.dropdown(_options, value=list(_options)[0], label="Consigne")
+choix_distribution
+```
+
+```python {.marimo}
+_d = S04["distributions"][choix_distribution.value]
+
+
+def _colonne(titre, dist, couleur):
+    return mo.vstack([
+        mo.md(f"**{titre}** — entropie : {dist['entropie']:.2f} bits".replace(".", ",")),
+        barres([j.replace("\n", "⏎") for j, _ in dist["jetons"]], [p for _, p in dist["jetons"]], couleur=couleur),
+    ])
+
+
+mo.hstack([_colonne("Modèle de base", _d["base"], "#94a3b8"),
+           _colonne("Modèle instruit", _d["instruit"], "#3b82f6")], widths=[1, 1], align="start")
+```
+
+Le modèle de base hésite entre des dizaines de débuts (« Le », « La »,
+`答案`, « réponse » en chinois, « Qu »…) : son entropie de 7,72 bits équivaut
+à un choix au hasard entre plus de 200 jetons. Le modèle instruit commence par
+« La » à 94 %, avec une entropie de 0,43 bit. Même resserrement pour les noms
+de chat, de 9,06 à 2,25 bits : deux débuts se partagent presque tout, « Vo »
+(pour « Voici ») et « 1 » (pour une liste numérotée).
+
+Le réglage fin n'a guère appris au modèle de choses nouvelles sur le Canada :
+il a concentré ses probabilités sur une manière de répondre. C'est la thèse de
+l'article LIMA [@zhou2023lima] : un modèle réglé sur 1 000 exemples
+soigneusement choisis rivalise avec des modèles réglés sur bien davantage,
+parce que presque tout ce qu'il sait vient du pré-entraînement; le réglage fin
+lui apprend surtout la forme de ses réponses. Ce resserrement a un prix : un
+modèle instruit est moins varié, ce qui se remarque dès qu'on lui demande
+d'être créatif, ou qu'un agent voudrait explorer plusieurs pistes.
+
+## LoRA : régler peu de paramètres {#lora}
+
+Régler tous les paramètres d'un modèle coûte cher. Pour chaque paramètre, la
+descente de gradient garde en mémoire sa valeur, son gradient et, avec
+l'optimiseur Adam qu'on utilise en pratique, deux moyennes de plus : quatre
+nombres de 4 octets. Pour les 494 millions de paramètres de Qwen2.5-0.5B, cela
+fait déjà environ 8 Go; pour un modèle de 70 milliards de paramètres, plus de
+1 To, sans compter les calculs intermédiaires. Et chaque modèle réglé est une
+copie complète.
+
+**LoRA** (*Low-Rank Adaptation*, adaptation de faible rang) [@hu2022lora]
+contourne le problème. On gèle les poids d'origine, et on n'apprend qu'une
+**correction** de chaque matrice, de forme particulière. Une matrice $W$ de
+$d$ lignes et $k$ colonnes, comme celles qui calculent les requêtes, les clés
+et les valeurs de l'attention, devient
+
+$$W' = W + \frac{\alpha}{r}\, B A,$$
+
+où $B$ a $d$ lignes et $r$ colonnes, et $A$ a $r$ lignes et $k$ colonnes. Le
+**rang** $r$ est petit, souvent entre 4 et 64, et $\alpha$ est une constante
+qui règle l'ampleur de la correction. Au lieu des $d \times k$ nombres de $W$,
+on n'en apprend que $r\,(d + k)$.
+
+<!-- figure : LoRA -->
+
+::: {#fig-lora}
+
+```{=html}
+<svg class="figure-lora" viewBox="0 0 640 352" role="img"
+     aria-label="LoRA sur la matrice q_proj de Qwen2.5-0.5B, de 896 sur 896. À gauche, la matrice W, gelée : 802 816 nombres. À droite, la correction apprise est le produit de deux matrices minces, B (896 lignes, r colonnes) et A (r lignes, 896 colonnes). Au rang r = 8, elles comptent 14 336 nombres, soit 1,8 % de W; sur les quatre matrices de l'attention des 24 blocs, 1 081 344 nombres, soit 0,22 % du modèle."
+     style="width:100%;max-width:640px;display:block;margin:auto;font-size:16px">
+  <g fill="currentColor" stroke="currentColor">
+    <rect x='20' y='40' width='224.0' height='224.0' fill='#3b82f6' fill-opacity='0.15' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='132.0' y='148.0' text-anchor='middle' stroke='none' font-size='28' font-weight='bold'>W</text>
+    <text x='132.0' y='172.0' text-anchor='middle' stroke='none' font-size='15'>896 × 896, gelée</text>
+    <text x='268.0' y='161.0' text-anchor='middle' stroke='none' font-size='28'>+</text>
+    <rect id='lo-B' x='292.0' y='40' width='8.0' height='224.0' fill='#10b981' fill-opacity='0.25' stroke='#10b981' stroke-width='1.5'/>
+    <text id='lo-Bl' x='332.0' y='182.0' stroke='none' font-size='28' font-weight='bold' fill='#10b981'>B</text>
+    <text id='lo-Bt' x='332.0' y='204.0' stroke='none' font-size='15'>896 × 8</text>
+    <text id='lo-x' x='0' y='52' text-anchor='middle' stroke='none' font-size='20'>×</text>
+    <rect id='lo-A' x='0' y='40' width='224.0' height='8.0' fill='#f59e0b' fill-opacity='0.25' stroke='#f59e0b' stroke-width='1.5'/>
+    <text id='lo-Al' x='0' y='30' stroke='none' font-size='15'><tspan font-weight='bold' fill='#f59e0b' font-size='20'>A</tspan><tspan>  8 × 896</tspan></text>
+    <text x='20' y='296.0' stroke='none' font-size='15'>W : 802 816 nombres, gelés</text>
+    <text id='lo-n' x='20' y='318.0' stroke='none' font-size='15'>B et A : 14 336 nombres appris (1,8 % de W)</text>
+    <text id='lo-m' x='20' y='340.0' stroke='none' font-size='15' opacity='0.85'>dans les 24 blocs : 1 081 344 nombres appris (0,22 % du modèle)</text>
+  </g>
+</svg>
+<div style="display:flex;gap:.4rem;justify-content:center;align-items:center;margin-top:.3rem;flex-wrap:wrap">
+  <span style="margin-right:.3rem">rang <i>r</i> :</span>
+  <button type="button" class="btn btn-sm bouton-figure" id="lob-1" aria-pressed="false">1</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="lob-2" aria-pressed="false">2</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="lob-4" aria-pressed="false">4</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="lob-8" aria-pressed="true">8</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="lob-16" aria-pressed="false">16</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="lob-32" aria-pressed="false">32</button>
+  <button type="button" class="btn btn-sm bouton-figure" id="lob-64" aria-pressed="false">64</button>
+</div>
+<script>
+(() => {
+  const D = {"rangs": [1, 2, 4, 8, 16, 32, 64], "d": 896, "k": 896, "ech": 0.25, "bx": 292.0, "wy": 40, "taille": 224.0, "matrices": [[896, 896], [896, 128], [896, 128], [896, 896]], "blocs": 24, "total": 494032768};
+  const fig = document.querySelector("svg.figure-lora");
+  const $ = id => fig.querySelector("#" + id);
+  const fr = n => n.toLocaleString("fr-CA");
+  const pc = (x, c) => (100 * x).toFixed(c).replace(".", ",");
+  // Les matrices minces sont élargies (×4) pour rester visibles aux petits rangs.
+  const choisir = r => {
+    const e = Math.max(r * D.ech * 4, 2);
+    $("lo-B").setAttribute("width", e);
+    $("lo-Bl").setAttribute("x", D.bx + e + 8);
+    $("lo-Bt").setAttribute("x", D.bx + e + 8);
+    $("lo-Bt").textContent = "896 × " + r;
+    const ax = D.bx + e + 24;
+    $("lo-x").setAttribute("x", ax - 12);
+    $("lo-A").setAttribute("x", ax);
+    $("lo-A").setAttribute("height", e);
+    $("lo-Al").setAttribute("x", ax);
+    $("lo-Al").lastChild.textContent = "  " + r + " × 896";
+    const n = r * (D.d + D.k);
+    $("lo-n").textContent = "B et A : " + fr(n) + " nombres appris (" + pc(n / (D.d * D.k), 1) + " % de W)";
+    const m = D.blocs * D.matrices.reduce((s, [i, o]) => s + r * (i + o), 0);
+    $("lo-m").textContent = "dans les 24 blocs : " + fr(m) + " nombres appris (" + pc(m / D.total, 2) + " % du modèle)";
+    D.rangs.forEach(x => document.getElementById("lob-" + x).setAttribute("aria-pressed", x === r ? "true" : "false"));
+  };
+  D.rangs.forEach(r => document.getElementById("lob-" + r).addEventListener("click", () => choisir(r)));
+  choisir(8);
+})();
+</script>
+```
+
+LoRA sur la matrice des requêtes d'un bloc de Qwen2.5-0.5B, de 896 sur 896.
+La matrice $W$, en bleu, reste gelée; on apprend seulement les deux matrices
+minces $B$ (en vert) et $A$ (en orange), dont le produit $BA$ a la même taille
+que $W$. Choisissez le rang $r$ : la figure donne le nombre de paramètres
+appris pour cette matrice, puis pour les quatre matrices de l'attention
+(requêtes, clés, valeurs et sortie) des 24 blocs. Les matrices des clés et des
+valeurs n'ont que 128 colonnes, ce qui explique le total. Pour rester visibles,
+$B$ et $A$ sont dessinées quatre fois plus épaisses qu'à l'échelle.
 :::
 
-**Objectif.** Comprendre comment un modèle qui complète du texte devient un assistant qui répond à des consignes.
+Trois détails font de LoRA une méthode commode.
 
-## Au programme
+- **On part du modèle d'origine.** $B$ est initialisée à zéro : la correction
+  $BA$ est nulle, et le modèle réglé commence exactement là où était le modèle
+  de base. La descente de gradient ne fait que l'en écarter, peu à peu.
+- **On n'entraîne presque rien.** Au rang 8, sur l'attention de Qwen2.5-0.5B,
+  on apprend 1 081 344 nombres, soit 0,22 % du modèle. La mémoire de
+  l'optimiseur devient négligeable, et une correction ne pèse que quelques
+  mégaoctets.
+- **On ne paie rien à l'usage.** Une fois l'entraînement fini, on peut
+  calculer $W + \frac{\alpha}{r} BA$ une fois pour toutes : le modèle réglé a
+  exactement la taille et la vitesse du modèle d'origine.
 
-- le gabarit de conversation : rôles, jetons spéciaux
-- le réglage fin supervisé (SFT) : des paires consigne → réponse
-- réglage fin efficace (LoRA)
+Pourquoi un rang si faible suffit-il? Le réglage fin ne réapprend pas la
+langue : il déplace un modèle qui sait déjà presque tout vers un
+comportement particulier. Ce déplacement, d'après les expériences, tient dans
+peu de directions.
 
-## Laboratoire prévu
+## Un petit assistant, en une minute {#mini-sft}
 
-Comparer un modèle de base et sa version instruite sur les mêmes consignes; un premier réglage fin LoRA.
+Faisons-le. Le modèle de base, Qwen2.5-0.5B, reçoit des corrections LoRA de
+rang 8 sur les quatre matrices de l'attention de ses 24 blocs. On l'entraîne
+sur 40 paires consigne → réponse (capitales, traductions, calcul, contraires,
+pluriels…), placées dans le gabarit, avec la perte sur la réponse seulement :
+60 pas de descente, par lots de 8 exemples. Puis on lui donne 7 consignes qu'il
+n'a jamais vues. Vous referez cette expérience au laboratoire.
+
+Les deux courbes donnent la perte moyenne par jeton de réponse, en bits,
+pendant les 60 pas. La grise est celle de LoRA seul. La bleue ajoute une
+seule pièce, de 896 nombres, expliquée juste après.
+
+```python {.marimo}
+_s = S04["sft"]
+courbes([
+    ("LoRA seulement", "#94a3b8", _s["sans_ligne_fin"]["pertes"]),
+    ("LoRA + la ligne de <|im_end|>", "#3b82f6", _s["avec_ligne_fin"]["pertes"]),
+], haut=8)
+```
+
+Avec LoRA seul, la perte descend de 7,9 bits à environ 2 bits, puis plafonne,
+et le modèle ne s'arrête jamais : chaque réponse est suivie de fragments sans
+rapport. La raison tient en un jeton. Le modèle de base n'a pratiquement jamais
+vu `<|im_end|>` pendant son pré-entraînement. Comme sa couche de sortie
+partage ses vecteurs avec ses plongements, on peut le vérifier : les vecteurs
+de `<|im_start|>` et de `<|im_end|>` ont exactement la même longueur, plus
+courte que celle des jetons ordinaires, signe qu'ils n'ont guère bougé depuis
+leur initialisation. Le logit de `<|im_end|>`, le produit de sa ligne de sortie
+par le vecteur final du dernier jeton, comme dans le
+[bigramme neuronal](../1-predire/s02.qmd#bigramme-neuronal), reste donc faible
+presque quoi que fasse l'attention. Le modèle apprend à répondre court, mais
+pas à s'arrêter, et chaque fin de réponse lui coûte des bits que LoRA ne
+parvient pas à récupérer en 60 pas.
+
+Il suffit de rendre entraînable cette seule ligne de sortie, 896 nombres de
+plus : la perte tombe à 0,002 bit, et les 7 réponses s'arrêtent sur
+`<|im_end|>`. Le réglage fin des vrais assistants, qui modifie tous les
+paramètres, n'a pas ce problème.
+
+```python {.marimo}
+def _cellule(t):
+    texte = t["texte"].replace("|", "\\|").replace("\n", " ⏎ ")
+    return f"{texte} {'✓' if t['arret'] else '…'}"
+
+
+mo.md(
+    "✓ : la réponse s'arrête sur `<|im_end|>`; … : coupée après 30 jetons.\n\n"
+    "| consigne | modèle de base | après 60 pas |\n|:--|:--|:--|\n"
+    + "\n".join(f"| {a['consigne']} | {_cellule(a)} | {_cellule(b)} |"
+                for a, b in zip(S04["sft"]["avant"], S04["sft"]["avec_ligne_fin"]["tests"]))
+)
+```
+
+Avant le réglage, le modèle recopie la consigne et part en boucle. Après 60
+pas et une minute de calcul, il répond, court, dans le style des exemples, et
+s'arrête. Mais lisez les réponses : la capitale du Canada est devenue « Le
+Canada », le contraire de « lourd », « Petit », et « bonjour » en italien,
+« Hola », qui est de l'espagnol. Les 40 exemples ont appris au modèle une
+**forme** de réponse; ils ne lui ont rien appris sur le Canada ou sur
+l'italien, et un modèle de 0,5 milliard de paramètres sait peu de choses. Une
+perte de 0,002 bit dit seulement qu'il connaît ses 40 exemples par cœur. Le
+vrai Qwen2.5-0.5B-Instruct a été réglé sur plus d'un million d'exemples, puis
+par apprentissage par renforcement [@qwen2024], le sujet de la
+[semaine 5](s05.qmd).
+
+## Ce que ça change pour un agent
+
+- **Un agent parle à un modèle instruit, à travers un gabarit.** Le programme
+  d'un agent assemble à chaque tour un texte comme celui de la figure : invite
+  système, messages, réponses. Les résultats des outils y entreront comme un
+  rôle de plus ([semaine 6](s06.qmd)), et c'est cette boucle que nous écrirons
+  à la [semaine 7](../3-agir/s07.qmd).
+- **L'agent relit tout, à chaque tour.** Le modèle n'a pas de mémoire : toute
+  la conversation lui est renvoyée chaque fois, et elle s'allonge avec chaque
+  fichier lu et chaque résultat d'outil. Gérer cette croissance sera l'un des
+  enjeux du [module 4](../4-etendre/s10.qmd).
+- **L'invite système est le levier le moins cher.** Des consignes et quelques
+  exemples dans l'invite système adaptent un modèle sans entraînement, mais ils
+  se paient en jetons à chaque appel. L'invite système de [Pi](https://pi.dev), l'agent dont nous construirons une version minimale, tient en moins de
+  1 000 jetons.
+- **Le réglage fin enseigne une forme, pas des faits.** Il apprend de façon
+  fiable un comportement : répondre court, suivre un format, appeler un outil
+  avec la bonne syntaxe (ce sera le TP2). Il n'est pas le bon moyen de donner
+  à l'agent des connaissances nouvelles ou à jour : pour cela, on les met dans
+  son contexte, en les cherchant avec des outils.
+- **Les jetons spéciaux sont une frontière à protéger.** Si le texte d'un
+  utilisateur, ou d'un fichier lu par l'agent, pouvait produire
+  `<|im_start|>system`, il pourrait se faire passer pour l'invite système. Les
+  tokeniseurs ne produisent ces jetons que sur demande explicite, mais le
+  principe, ne jamais laisser un texte lu se faire passer pour une consigne,
+  reviendra avec l'injection d'invite ([semaine 12](../4-etendre/s12.qmd)).
+
+## Points clés
+
+- Un modèle de base continue du texte; il ne suit pas de consignes. Le
+  post-entraînement en fait un assistant.
+- L'apprentissage en contexte adapte le modèle sans le modifier : des exemples
+  placés dans l'invite suffisent à lui faire accomplir une tâche. Les exemples
+  enseignent surtout la forme de la tâche et ses réponses possibles; le
+  modèle s'appuie sur ce qu'il sait déjà. Ils se paient en jetons à chaque
+  appel.
+- Le réglage fin supervisé poursuit l'entraînement, avec la même perte et la
+  même descente, sur des paires consigne → réponse mises dans un gabarit de
+  conversation. La perte ne porte que sur la réponse, jeton de fin compris.
+- Le gabarit écrit la conversation comme un texte, avec des rôles et des jetons
+  spéciaux. Le modèle apprend à produire le jeton de fin; le programme arrête
+  la génération quand il apparaît, et renvoie toute la conversation à chaque
+  tour.
+- Le réglage fin change surtout le comportement : les distributions se
+  resserrent, les réponses prennent une forme. Il n'ajoute presque pas de
+  connaissances.
+- LoRA gèle les poids et apprend des corrections de faible rang $BA$ : une
+  fraction de pour cent des paramètres, un départ exact du modèle d'origine, et
+  aucun coût à l'usage.
+
+## Laboratoire
+
+::: {.callout-tip icon=false}
+## Laboratoire 4 — `labos/s04_consignes.py`
+
+1. **Exercice** — écrire le gabarit de conversation de Qwen à la main, et
+   vérifier qu'il est identique au gabarit officiel.
+2. **Expérience** — comparer le modèle de base et le modèle instruit sur vos
+   propres consignes.
+3. **Exercice** — préparer un exemple de réglage fin, avec la perte sur la
+   seule réponse.
+4. **Exercice** — écrire une couche LoRA.
+5. **Expérience** — refaire le petit assistant de la page, avec et sans la
+   correction de la ligne de `<|im_end|>`, et faire varier le rang.
+
+Ce laboratoire demande un vrai Python, télécharge Qwen2.5-0.5B-Instruct (environ
+1 Go) à la première exécution, et garde jusqu'à trois modèles en mémoire :
+prévoyez 6 Go de mémoire vive. Voir la [mise en route](../../mise-en-route.qmd).
+:::
+
+## Limites
+
+- Avec 16 exemples, le modèle de base trouve encore des contraires faux.
+  Seraient-ils justes avec 100 exemples? Qu'est-ce qui limite
+  l'apprentissage en contexte, chez un modèle de cette taille?
+- Avec des étiquettes inversées, le modèle suit en partie les exemples. Un
+  agent dont l'invite contient des exemples erronés (par exemple tirés d'un
+  fichier mal écrit) risque-t-il de les imiter?
+- Notre petit assistant a été réglé sur 40 exemples, et il répond « Le
+  Canada » à la question sur la capitale du Canada. Combien d'exemples, et
+  lesquels, faudrait-il pour un vrai assistant? Que ne pourra-t-il toujours
+  pas faire?
+- Le réglage fin resserre les distributions. Qu'est-ce qu'on y perd, pour une
+  tâche créative, ou pour un agent qui doit essayer plusieurs pistes?
+- Le modèle relit toute la conversation à chaque tour. Combien de jetons
+  aura-t-il lus, au total, après 50 tours de 200 jetons chacun?
+
+## Pour aller plus loin
+
+Facultatif : l'article de @brown2020gpt3, qui a révélé l'apprentissage en
+contexte, et celui de @min2022rethinking sur le rôle des étiquettes; l'article
+d'InstructGPT [@ouyang2022instructgpt], qui décrit le premier assistant obtenu
+par réglage fin puis par préférences (la semaine prochaine); LIMA
+[@zhou2023lima], réglé sur 1 000 exemples seulement; l'article de LoRA
+[@hu2022lora]; les chapitres sur le réglage fin par instructions de
+@raschka2024llm (chapitre 7) et de @lambert2026rlhf.

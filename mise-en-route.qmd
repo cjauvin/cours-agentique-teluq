@@ -58,7 +58,7 @@ de l'obtenir, au choix :
 | Compte requis | GitHub (gratuit) | aucun |
 | Coût | gratuit dans la limite du quota mensuel | gratuit |
 | Hors ligne | non | oui, une fois l'installation faite |
-| Matériel | n'importe quel ordinateur avec un navigateur | 8 Go de mémoire vive conseillés, 3 Go d'espace disque |
+| Matériel | n'importe quel ordinateur avec un navigateur | 8 Go de mémoire vive conseillés, 4 Go d'espace disque |
 
 Si vous hésitez, commencez par Codespaces; vous pourrez toujours installer
 l'environnement chez vous plus tard.
@@ -105,9 +105,9 @@ fichier dans l'explorateur de VS Code → **Download**).
 ### Option B — Sur votre machine
 
 Il vous faut Windows 10 ou 11, macOS ou Linux; 8 Go de mémoire vive sont
-conseillés (le laboratoire de la semaine 3 en utilise environ 2,5 Go à lui
-seul) et environ 3 Go d'espace disque (1 Go pour Python et les bibliothèques,
-1 Go pour le modèle de langue). Les commandes ci-dessous se tapent dans un
+conseillés (le laboratoire de la semaine 4 en utilise jusqu'à 6 Go à lui
+seul) et environ 4 Go d'espace disque (1 Go pour Python et les bibliothèques,
+1 Go pour chacun des deux modèles de langue). Les commandes ci-dessous se tapent dans un
 terminal : **Terminal** sous macOS, **PowerShell** sous Windows.
 
 **1. Installez uv.** [uv](https://docs.astral.sh/uv/) installe Python et les
@@ -191,7 +191,8 @@ marimo](https://docs.marimo.io/getting_started/) en dit davantage.
 
 Le premier laboratoire qui charge un vrai modèle de langue (semaine 3)
 télécharge ce modèle, environ 1 Go, à sa première exécution; les suivantes le
-reprennent du disque. Un avertissement au sujet de `HF_TOKEN` peut s'afficher
+reprennent du disque. Celui de la semaine 4 télécharge de la même façon la
+version instruite du même modèle, encore 1 Go. Un avertissement au sujet de `HF_TOKEN` peut s'afficher
 pendant le téléchargement : il est sans conséquence.
 
 ## Configurer un modèle

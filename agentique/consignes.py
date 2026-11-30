@@ -1,0 +1,107 @@
+"""Les données de la semaine 4 : des paires consigne → réponse pour un petit
+réglage fin supervisé, et des consignes de test que le modèle n'a pas vues.
+
+La page de la semaine 4 et le laboratoire 4 utilisent les mêmes données.
+"""
+
+PAIRES = [
+    ("Quelle est la capitale de l'Italie?", "Rome."),
+    ("Quelle est la capitale du Japon?", "Tokyo."),
+    ("Quelle est la capitale du Mexique?", "Mexico."),
+    ("Quelle est la capitale de l'Égypte?", "Le Caire."),
+    ("Traduis en anglais : « Le chien court. »", "The dog runs."),
+    ("Traduis en anglais : « J'aime le café. »", "I like coffee."),
+    ("Traduis en anglais : « Il pleut aujourd'hui. »", "It is raining today."),
+    ("Traduis en anglais : « La porte est ouverte. »", "The door is open."),
+    ("Combien font 3 + 4?", "7."),
+    ("Combien font 10 - 6?", "4."),
+    ("Combien font 5 × 3?", "15."),
+    ("Combien font 20 ÷ 4?", "5."),
+    ("Donne le contraire de « chaud ».", "Froid."),
+    ("Donne le contraire de « grand ».", "Petit."),
+    ("Donne le contraire de « ouvert ».", "Fermé."),
+    ("Donne un synonyme de « rapide ».", "Vite."),
+    ("Donne un synonyme de « content ».", "Heureux."),
+    ("Écris le pluriel de « cheval ».", "Chevaux."),
+    ("Écris le pluriel de « journal ».", "Journaux."),
+    ("Écris le féminin de « acteur ».", "Actrice."),
+    ("Nomme trois couleurs.", "Rouge, bleu et vert."),
+    ("Nomme trois fruits.", "La pomme, la banane et l'orange."),
+    ("Nomme trois animaux de la ferme.", "La vache, le cochon et la poule."),
+    ("Nomme deux planètes.", "Mars et Vénus."),
+    ("Qui a écrit Les Misérables?", "Victor Hugo."),
+    ("Qui a peint La Joconde?", "Léonard de Vinci."),
+    ("En quelle année l'homme a-t-il marché sur la Lune?", "En 1969."),
+    ("Quel est le plus grand océan?", "L'océan Pacifique."),
+    ("Dis bonjour en espagnol.", "Hola."),
+    ("Dis merci en allemand.", "Danke."),
+    ("Résume en un mot : « Il fait très froid et il neige. »", "Hiver."),
+    ("Le mot « chat » a combien de lettres?", "Quatre."),
+    ("Corrige : « Les enfant joue dehors. »", "Les enfants jouent dehors."),
+    ("Corrige : « Il a manger une pomme. »", "Il a mangé une pomme."),
+    ("Mets au passé composé : « Je mange. »", "J'ai mangé."),
+    ("Mets au futur : « Nous partons. »", "Nous partirons."),
+    ("Quel est le symbole chimique de l'eau?", "H₂O."),
+    ("Combien y a-t-il de jours dans une semaine?", "Sept."),
+    ("Quelle langue parle-t-on au Brésil?", "Le portugais."),
+    ("Quel animal fait « miaou »?", "Le chat."),
+]
+
+TESTS = [
+    "Quelle est la capitale du Canada?",
+    "Traduis en anglais : « Le chat dort sur le canapé. »",
+    "Combien font 6 + 2?",
+    "Donne le contraire de « lourd ».",
+    "Nomme trois légumes.",
+    "Écris le pluriel de « animal ».",
+    "Dis bonjour en italien.",
+]
+
+# Des paires de contraires, pour l'apprentissage en contexte.
+CONTRAIRES = [
+    ("chaud", "froid"), ("grand", "petit"), ("jour", "nuit"), ("haut", "bas"),
+    ("vrai", "faux"), ("riche", "pauvre"), ("jeune", "vieux"), ("rapide", "lent"),
+    ("plein", "vide"), ("fort", "faible"), ("lourd", "léger"), ("ouvert", "fermé"),
+    ("propre", "sale"), ("dur", "mou"), ("long", "court"), ("large", "étroit"),
+    ("doux", "amer"), ("gagner", "perdre"), ("entrer", "sortir"), ("monter", "descendre"),
+    ("aimer", "détester"), ("début", "fin"), ("avant", "après"), ("gauche", "droite"),
+    ("facile", "difficile"), ("heureux", "triste"), ("clair", "sombre"), ("épais", "mince"),
+    ("mouillé", "sec"), ("acheter", "vendre"), ("donner", "recevoir"), ("toujours", "jamais"),
+    ("dedans", "dehors"), ("premier", "dernier"), ("ami", "ennemi"), ("paix", "guerre"),
+    ("lever", "coucher"), ("allumer", "éteindre"), ("proche", "lointain"), ("bruyant", "silencieux"),
+]
+
+# Des avis, positifs puis négatifs, pour l'expérience des étiquettes.
+AVIS = [(a, "positif") for a in [
+    "Ce film est une merveille du début à la fin.",
+    "Le repas était délicieux et le service impeccable.",
+    "J'ai adoré ce livre, je le recommande.",
+    "Une soirée magnifique, merci à toute l'équipe.",
+    "Le personnel est chaleureux et attentionné.",
+    "Quelle belle surprise, tout était parfait.",
+    "Les acteurs sont brillants et l'histoire touchante.",
+    "Livraison rapide, produit conforme, très satisfait.",
+    "Un concert inoubliable, j'en ai eu des frissons.",
+    "La chambre était spacieuse et très propre.",
+    "Ce logiciel m'a fait gagner un temps fou.",
+    "Une lecture passionnante, impossible de la lâcher.",
+    "Le guide était drôle et très compétent.",
+    "Excellent rapport qualité-prix, je reviendrai.",
+    "Mes enfants ont adoré le spectacle.",
+]] + [(a, "négatif") for a in [
+    "Ce film est d'un ennui mortel.",
+    "Le repas était froid et le serveur désagréable.",
+    "J'ai détesté ce livre, quelle perte de temps.",
+    "Une soirée ratée, rien ne fonctionnait.",
+    "Le personnel est impoli et indifférent.",
+    "Quelle déception, tout était à refaire.",
+    "Les acteurs sont mauvais et l'histoire absurde.",
+    "Livraison en retard, produit cassé, très mécontent.",
+    "Un concert pénible, le son était affreux.",
+    "La chambre était minuscule et sale.",
+    "Ce logiciel plante sans arrêt.",
+    "Une lecture laborieuse, je n'ai pas pu finir.",
+    "Le guide était en retard et mal préparé.",
+    "Beaucoup trop cher pour ce que c'est.",
+    "Mes enfants se sont ennuyés pendant tout le spectacle.",
+]]

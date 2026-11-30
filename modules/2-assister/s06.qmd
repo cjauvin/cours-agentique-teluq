@@ -8,7 +8,7 @@ Semaine en préparation : ce plan sera remplacé par le contenu.
 
 ## Au programme
 
-- l'ingénierie d'invites et l'apprentissage en contexte (ICL)
+- l'invite système d'un agent (l'apprentissage en contexte est vu à la [semaine 4](s04.qmd#icl))
 - le format des appels d'outils : schémas JSON, messages `tool`
 - le décodage contraint : forcer une sortie valide
 
