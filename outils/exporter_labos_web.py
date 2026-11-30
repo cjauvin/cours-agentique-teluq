@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
-LABOS = ["s01_temperature", "s02_attention"]
+LABOS = ["s01_temperature", "s02_apprendre"]
 MODULES = ["__init__.py", "verif.py", "viz.py"]
 
 

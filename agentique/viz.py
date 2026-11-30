@@ -74,3 +74,58 @@ def courbe_perte(pertes, plancher=None, haut=None, largeur=520, hauteur=200):
         f"<text x='{largeur / 2}' y='{hauteur - 5}' text-anchor='middle' font-size='11'>"
         f"pas d'entraînement</text></svg>"
     )
+
+
+def nuage(points, etiquettes, largeur=520, hauteur=320):
+    """Nuage de points étiquetés en SVG."""
+    x, y = points[:, 0], points[:, 1]
+
+    def echelle(v, n):
+        etendue = v.max() - v.min()
+        return 30 + (v - v.min()) / (etendue if etendue > 1e-9 else 1) * (n - 60)
+
+    xs, ys = echelle(x, largeur), hauteur - echelle(y, hauteur)
+    # Les points très proches partagent une seule étiquette.
+    groupes = []
+    for a, b, e in zip(xs, ys, etiquettes):
+        for g in groupes:
+            if abs(g[0] - a) < 25 and abs(g[1] - b) < 12:
+                g[2].append(e)
+                break
+        else:
+            groupes.append((a, b, [e]))
+
+    # Chaque étiquette prend la première place libre autour de son point :
+    # au-dessus à droite, sinon en dessous, à gauche, de côté...
+    def chevauchement(r, s):
+        return (max(0, min(r[2], s[2]) - max(r[0], s[0]))
+                * max(0, min(r[3], s[3]) - max(r[1], s[1])))
+
+    occupe = [(a - 4, b - 4, a + 4, b + 4) for a, b, _ in groupes]
+    textes = []
+    for a, b, es in sorted(groupes, key=lambda g: -len(", ".join(g[2]))):
+        # Trois mots par ligne au plus.
+        lignes = [", ".join(es[i:i + 3]) for i in range(0, len(es), 3)]
+        l, h = 7.3 * max(map(len, lignes)), 14 * len(lignes)
+        places = [(x0, y0) for y0 in (b - 2 - h, b + 2, b - h / 2)
+                  for x0 in (a + 5, a - 5 - l)] + [(a - l / 2, b - 5 - h), (a - l / 2, b + 5)]
+        cadre = lambda x0, y0: (x0, y0, x0 + l, y0 + h)
+        dans_le_cadre = [p for p in places
+                         if 2 <= p[0] and p[0] + l <= largeur - 2 and 2 <= p[1] and p[1] + h <= hauteur - 2]
+        moi = (a - 4, b - 4, a + 4, b + 4)
+        x0, y0 = min(dans_le_cadre or places, key=lambda p: sum(
+            chevauchement(cadre(*p), r) for r in occupe if r != moi))
+        occupe.append(cadre(x0, y0))
+        tspans = "".join(
+            f"<tspan x='{x0:.1f}' dy='{0 if i == 0 else 14}'>{ligne}</tspan>"
+            for i, ligne in enumerate(lignes)
+        )
+        textes.append(f"<text y='{y0 + 11:.1f}' font-size='12'>{tspans}</text>")
+
+    marques = "".join(
+        f"<circle cx='{a:.1f}' cy='{b:.1f}' r='3' fill='#3b82f6'/>" for a, b, _ in groupes
+    ) + "".join(textes)
+    return mo.Html(
+        f"<svg width='{largeur}' height='{hauteur}' fill='currentColor' style='font-family:monospace;"
+        f"border:1px solid rgba(127,127,127,.3);border-radius:4px'>{marques}</svg>"
+    )
