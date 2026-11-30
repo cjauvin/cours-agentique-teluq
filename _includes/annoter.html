@@ -1,8 +1,9 @@
 <!-- Mode annotation, pour la relecture par l'auteur. Inactif par défaut : il
      s'active sur un appareil en ouvrant n'importe quelle page avec ?annoter dans
-     l'adresse (et se désactive avec ?annoter=non). Un bouton 💬 permet alors de
-     commenter le passage sélectionné, ou la section affichée; le commentaire
-     part dans une issue du dépôt privé du cours, préremplie sur GitHub. Aucun
+     l'adresse (et se désactive avec ?annoter=non). On touche un mot (ou on
+     sélectionne un passage), il se surligne, puis le bouton 💬 ouvre un panneau
+     de commentaire; le commentaire part dans une issue du dépôt privé du cours,
+     préremplie sur GitHub, avec le mot et son paragraphe pour le situer. Aucun
      secret ici : le script ne fait qu'ouvrir un lien vers GitHub. -->
 <style>
   #annoter-bouton {
@@ -13,6 +14,8 @@
     box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
   }
   #annoter-bouton.avec-passage { background: #f59e0b; color: #1e293b; }
+  ::highlight(annoter) { background-color: rgba(245, 158, 11, .45); }
+  .annoter-zone { outline: 2px dashed #f59e0b; outline-offset: 3px; }
   #annoter-panneau {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 2001;
     max-width: 640px; margin: 0 auto; padding: 14px 16px 18px;
@@ -27,6 +30,7 @@
     margin: 0 0 8px; padding: 4px 10px; max-height: 7em; overflow: auto;
     border-left: 3px solid #f59e0b; font-size: .9rem; opacity: .9;
   }
+  #annoter-panneau blockquote b { background: rgba(245, 158, 11, .45); font-weight: normal; }
   #annoter-panneau textarea {
     width: 100%; min-height: 6em; font: inherit; padding: 6px 8px;
     background: transparent; color: inherit;
@@ -45,22 +49,27 @@
     if (parametre !== null) ecrire(parametre !== "non");
     if (!lire()) return;
 
+    const main = document.querySelector("main");
+    if (!main) return;
+
     // Le fichier source de la page : /modules/2-assister/s04.html -> modules/2-assister/s04.qmd
     const racine = new URL(document.querySelector('meta[name="quarto:offset"]')?.content || "./", location.href);
     const chemin = decodeURIComponent(location.pathname.slice(racine.pathname.length)) || "index.html";
     const source = chemin.replace(/\.html$/, ".qmd");
     const titrePage = (document.querySelector("h1.title, main h1")?.textContent || document.title).trim();
 
+    const net = t => t.replace(/\s+/g, " ");
+    const elementDe = noeud => noeud && (noeud.nodeType === 1 ? noeud : noeud.parentElement);
+
     // La section qui contient un nœud : la plus proche <section id> englobante.
     const sectionDe = noeud => {
-      const el = noeud && (noeud.nodeType === 1 ? noeud : noeud.parentElement);
-      const s = el?.closest("section[id]");
+      const s = elementDe(noeud)?.closest("section[id]");
       return s ? { id: s.id, titre: (s.querySelector("h2, h3, h4")?.textContent || s.id).trim() } : null;
     };
-    // Sans sélection : la dernière section dont le titre est au-dessus du milieu de l'écran.
+    // Sans marque : la dernière section dont le titre est au-dessus du milieu de l'écran.
     const sectionAffichee = () => {
       let choix = null;
-      for (const s of document.querySelectorAll("main section[id]")) {
+      for (const s of main.querySelectorAll("section[id]")) {
         const h = s.querySelector(":scope > h2, :scope > h3, :scope > h4");
         if (h && h.getBoundingClientRect().top < innerHeight * 0.45) choix = s;
       }
@@ -69,13 +78,8 @@
 
     // Le bloc (paragraphe, élément de liste, etc.) qui contient un nœud.
     const BLOCS = "p, li, td, th, figcaption, pre, blockquote, h1, h2, h3, h4, dd, dt";
-    const blocDe = noeud => {
-      const el = noeud && (noeud.nodeType === 1 ? noeud : noeud.parentElement);
-      return el?.closest(BLOCS) || null;
-    };
-    const net = t => t.replace(/\s+/g, " ");
-    // Le paragraphe autour de la sélection, la sélection marquée [[ ]], pour la situer
-    // même quand elle est courte (un mot peut revenir plusieurs fois dans la section).
+    const blocDe = noeud => elementDe(noeud)?.closest(BLOCS) || null;
+    // Le paragraphe autour d'une plage, la plage marquée [[ ]].
     const contexteDe = plage => {
       const bloc = blocDe(plage.commonAncestorContainer);
       if (!bloc) return "";
@@ -90,42 +94,100 @@
       if (b.length > 400) b = b.slice(0, 400) + "…";
       return a + "[[" + net(plage.toString()) + "]]" + b;
     };
-    // Sans sélection : le paragraphe au centre de l'écran.
+    const court = (t, n) => { t = net(t).trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
+    // Sans marque : le paragraphe au centre de l'écran.
     const paragrapheAffiche = () => {
-      const main = document.querySelector("main");
-      if (!main) return "";
       const r = main.getBoundingClientRect();
       for (const y of [0.4, 0.5, 0.3, 0.6].map(f => innerHeight * f)) {
         const bloc = blocDe(document.elementFromPoint(r.left + r.width / 2, y));
-        if (bloc && main.contains(bloc)) {
-          const t = net(bloc.textContent).trim();
-          return t.length > 800 ? t.slice(0, 800) + "…" : t;
-        }
+        if (bloc && main.contains(bloc)) return court(bloc.textContent, 800);
       }
       return "";
     };
 
-    // iOS efface la sélection quand on touche un bouton : on garde la dernière.
-    let passage = null;
+    // Le mot sous un point de l'écran, ou null si le point n'est pas sur du texte.
+    const motA = (x, y) => {
+      let n, o;
+      if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y); n = p?.offsetNode; o = p?.offset;
+      } else if (document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(x, y); n = r?.startContainer; o = r?.startOffset;
+      }
+      if (!n || n.nodeType !== 3) return null;
+      const t = n.data, L = /[\p{L}\p{N}_'’-]/u;
+      let a = o, b = o;
+      while (a > 0 && L.test(t[a - 1])) a--;
+      while (b < t.length && L.test(t[b])) b++;
+      if (a === b) return null;
+      const r = document.createRange();
+      r.setStart(n, a); r.setEnd(n, b);
+      // Le point le plus proche peut être loin du toucher (dans une marge) : on vérifie.
+      const pres = [...r.getClientRects()].some(q =>
+        x >= q.left - 8 && x <= q.right + 8 && y >= q.top - 8 && y <= q.bottom + 8);
+      return pres ? r : null;
+    };
+
+    // La marque courante : un mot touché, un passage sélectionné ou une zone (figure).
+    let marque = null;
+    const effacer = () => {
+      if (window.CSS?.highlights) CSS.highlights.delete("annoter");
+      marque?.element?.classList.remove("annoter-zone");
+      marque = null;
+      bouton.classList.remove("avec-passage");
+    };
+    const marquer = m => {
+      effacer();
+      marque = m;
+      if (m.plage && window.Highlight && window.CSS?.highlights) CSS.highlights.set("annoter", new Highlight(m.plage));
+      m.element?.classList.add("annoter-zone");
+      bouton.classList.add("avec-passage");
+    };
+    const enVue = m => {
+      const r = (m.plage || m.element).getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight;
+    };
+
+    // Un passage sélectionné (iOS efface la sélection quand on touche un bouton : on le garde).
     document.addEventListener("selectionchange", () => {
       const sel = getSelection();
       const texte = sel && sel.toString().trim();
-      if (texte && !panneau.contains(sel.anchorNode)) {
-        let contexte = "";
-        try { contexte = contexteDe(sel.getRangeAt(0)); } catch (e) {}
-        passage = { texte, contexte, section: sectionDe(sel.anchorNode), quand: Date.now() };
-        bouton.classList.add("avec-passage");
-      } else if (passage && Date.now() - passage.quand > 60000) {
-        passage = null;
-        bouton.classList.remove("avec-passage");
-      }
+      if (!texte || panneau.contains(sel.anchorNode) || !main.contains(sel.anchorNode)) return;
+      const plage = sel.getRangeAt(0).cloneRange();
+      let contexte = "";
+      try { contexte = contexteDe(plage); } catch (e) {}
+      marquer({ type: "selection", texte, plage, contexte, section: sectionDe(sel.anchorNode) });
     });
+
+    // Un toucher bref (pas un défilement) sur un mot, ou sur une figure.
+    const INTERACTIF = "a, button, input, select, textarea, label, summary, [role=button], [contenteditable], #annoter-panneau";
+    const ZONES = "figure, svg, .cell-output-display, marimo-island, " + BLOCS;
+    let appui = null;
+    document.addEventListener("pointerdown", e => { appui = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId }; }, true);
+    document.addEventListener("pointercancel", () => { appui = null; }, true);
+    document.addEventListener("pointerup", e => {
+      const a = appui; appui = null;
+      if (!a || a.id !== e.pointerId || Date.now() - a.t > 600 ||
+          Math.hypot(e.clientX - a.x, e.clientY - a.y) > 10) return;
+      if (!main.contains(e.target) || e.target.closest(INTERACTIF)) return;
+      if (getSelection()?.toString().trim()) return;
+      const plage = motA(e.clientX, e.clientY);
+      if (plage) {
+        marquer({ type: "mot", texte: plage.toString(), plage, contexte: contexteDe(plage), section: sectionDe(plage.startContainer) });
+        return;
+      }
+      const zone = e.target.closest(ZONES);
+      if (zone && main.contains(zone)) {
+        const fig = zone.closest("figure, svg, .cell-output-display, marimo-island") || zone;
+        const texte = fig.getAttribute("aria-label") || fig.querySelector("figcaption")?.textContent || fig.textContent;
+        marquer({ type: "zone", texte: court(texte, 400), element: fig, section: sectionDe(fig) });
+      }
+    }, true);
 
     const bouton = document.createElement("button");
     bouton.id = "annoter-bouton";
     bouton.type = "button";
-    bouton.title = "Commenter ce passage";
-    bouton.setAttribute("aria-label", "Commenter ce passage");
+    bouton.title = "Commenter";
+    bouton.setAttribute("aria-label", "Commenter");
     bouton.textContent = "💬";
 
     const panneau = document.createElement("div");
@@ -140,17 +202,19 @@
       '<button type="button" class="btn btn-sm bouton-figure" data-action="envoyer" aria-pressed="true">Envoyer</button></div>';
     document.body.append(bouton, panneau);
 
+    const echapper = t => t.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     let courant = null;
     bouton.addEventListener("click", () => {
-      const p = passage;
-      const section = p?.section || sectionAffichee();
-      courant = p ? { texte: p.texte, contexte: p.contexte, section }
-                  : { texte: "", contexte: "", ecran: paragrapheAffiche(), section };
+      // Une marque qu'on ne voit plus à l'écran est oubliée : on prend ce qui est affiché.
+      const m = marque && enVue(marque) ? marque : null;
+      courant = m ? { ...m, section: m.section || sectionAffichee() }
+                  : { type: "ecran", texte: paragrapheAffiche(), section: sectionAffichee() };
       panneau.querySelector(".contexte").textContent =
-        titrePage + (section ? " › " + section.titre : "");
+        titrePage + (courant.section ? " › " + courant.section.titre : "");
       const bloc = panneau.querySelector("blockquote");
-      bloc.textContent = courant.texte;
-      bloc.hidden = !courant.texte;
+      const montre = courant.contexte || courant.texte;
+      bloc.innerHTML = echapper(montre).replace("[[", "<b>").replace("]]", "</b>");
+      bloc.hidden = !montre;
       panneau.querySelector("textarea").value = "";
       panneau.hidden = false;
       bouton.hidden = true;
@@ -160,8 +224,7 @@
     const fermer = () => {
       panneau.hidden = true;
       bouton.hidden = false;
-      passage = null;
-      bouton.classList.remove("avec-passage");
+      effacer();
     };
 
     panneau.addEventListener("click", e => {
@@ -170,25 +233,24 @@
       if (action !== "envoyer") return;
       const commentaire = panneau.querySelector("textarea").value.trim();
       if (!commentaire) { panneau.querySelector("textarea").focus(); return; }
-      const s = courant.section;
+      const c = courant, s = c.section;
       const adresse = location.origin + location.pathname + (s ? "#" + s.id : "");
-      const cite = courant.texte.length > 1500 ? courant.texte.slice(0, 1500) + " […]" : courant.texte;
+      const cite = c.texte.length > 1500 ? c.texte.slice(0, 1500) + " […]" : c.texte;
+      const situer = {
+        mot: [`**Mot touché** : « ${cite} »`, `**Dans le paragraphe** : ${c.contexte}`],
+        selection: [cite.split("\n").map(l => "> " + l).join("\n"),
+          c.contexte && net(c.contexte).length > net(cite).length + 10 ? `**Dans le paragraphe** : ${c.contexte}` : ""],
+        zone: [`**Zone touchée** (figure) : ${cite}`],
+        ecran: [cite ? `**Paragraphe au centre de l'écran** (rien de touché) : ${cite}` : ""],
+      }[c.type].filter(Boolean);
       const corps = [
         `**Page** : [${titrePage}](${adresse})`,
         `**Fichier** : \`${source}\``,
         s ? `**Section** : ${s.titre} (\`#${s.id}\`)` : "",
-        "",
-        cite ? cite.split("\n").map(l => "> " + l).join("\n") + "\n" : "",
-        // Le paragraphe seulement s'il ajoute quelque chose à la citation.
-        courant.contexte && net(courant.contexte).length > net(cite).length + 10
-          ? "**Dans le paragraphe** : " + courant.contexte + "\n" : "",
-        courant.ecran ? "**Paragraphe au centre de l'écran** (aucune sélection) : " + courant.ecran + "\n" : "",
-        "**Commentaire** :",
-        commentaire,
-      ].filter((l, i) => l !== "" || i === 3).join("\n");
-      const court = commentaire.replace(/\s+/g, " ");
+      ].filter(Boolean).concat("", ...situer.flatMap(l => [l, ""]), "**Commentaire** :", commentaire).join("\n");
+      const resume = net(commentaire);
       const titre = `${source.replace(/^.*\//, "").replace(/\.qmd$/, "")}${s ? " › " + s.titre : ""} : `
-        + (court.length > 60 ? court.slice(0, 57) + "…" : court);
+        + (resume.length > 60 ? resume.slice(0, 57) + "…" : resume);
       const url = `${DEPOT}/issues/new?labels=commentaire&title=${encodeURIComponent(titre)}&body=${encodeURIComponent(corps)}`;
       window.open(url, "_blank", "noopener");
       fermer();
