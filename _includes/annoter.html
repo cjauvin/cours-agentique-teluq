@@ -1,6 +1,6 @@
-<!-- Mode annotation, pour la relecture par l'auteur. Inactif par défaut : il
-     s'active sur un appareil en ouvrant n'importe quelle page avec ?annoter dans
-     l'adresse (et se désactive avec ?annoter=non). On touche un mot (ou on
+<!-- Mode annotation, pour la relecture par l'auteur. Actif par défaut pour
+     l'instant (voir ACTIF_PAR_DEFAUT); ?annoter=non le désactive sur un appareil,
+     ?annoter le réactive. On touche un mot (ou on
      sélectionne un passage), il se surligne, puis le bouton 💬 ouvre un panneau
      de commentaire; le commentaire part dans une issue du dépôt privé du cours,
      préremplie sur GitHub, avec le mot et son paragraphe pour le situer. Aucun
@@ -41,9 +41,15 @@
 <script>
   (function () {
     const DEPOT = "https://github.com/cjauvin/cours-agentique-teluq-prive";
+    // Actif par défaut tant que le site ne sert qu'à l'auteur. Avant l'ouverture aux
+    // étudiants, mettre false : il faudra alors ?annoter pour l'activer sur un appareil.
+    const ACTIF_PAR_DEFAUT = true;
     const CLE = "annoter";
-    const lire = () => { try { return localStorage.getItem(CLE) === "oui"; } catch (e) { return false; } };
-    const ecrire = v => { try { v ? localStorage.setItem(CLE, "oui") : localStorage.removeItem(CLE); } catch (e) {} };
+    const lire = () => {
+      try { const v = localStorage.getItem(CLE); return v === null ? ACTIF_PAR_DEFAUT : v === "oui"; }
+      catch (e) { return ACTIF_PAR_DEFAUT; }
+    };
+    const ecrire = v => { try { localStorage.setItem(CLE, v ? "oui" : "non"); } catch (e) {} };
 
     const parametre = new URLSearchParams(location.search).get(CLE);
     if (parametre !== null) ecrire(parametre !== "non");
