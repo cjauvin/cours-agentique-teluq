@@ -797,6 +797,28 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ## Déclaration de l'usage de l'IA
+
+    L'aide d'un outil d'IA est permise pour le code, à condition de la
+    déclarer ici : quel outil, pour quelles fonctions ou cellules, et ce que
+    vous avez vérifié ou corrigé vous-même. Si vous n'en avez utilisé aucun,
+    écrivez-le. Les hypothèses et les réponses écrites doivent être les
+    vôtres, rédigées sans IA.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    > _Votre déclaration ici._
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## Remise
 
     Exportez le notebook en HTML, depuis la racine du dépôt. L'exportation

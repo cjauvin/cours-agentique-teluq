@@ -79,6 +79,19 @@ Chaque expérience suit le même ordre.
 Vous écrivez vos réponses directement dans le notebook, dans les cases
 prévues à cet effet (double-cliquez dessus pour les modifier).
 
+## L'usage de l'IA
+
+Vous pouvez vous faire aider par un outil d'IA (un assistant de
+programmation, un agent, un modèle conversationnel) pour **le code** : les
+quatre fonctions, et toute modification du code du notebook. Cette aide doit
+être **déclarée** dans la case prévue à la fin du notebook : quel outil, pour
+quelles fonctions, et ce que vous avez vérifié ou corrigé vous-même.
+
+Les **hypothèses et les réponses écrites** doivent être les vôtres, rédigées
+sans IA : c'est votre compréhension des mécanismes qui est évaluée. Une aide
+non déclarée, ou des réponses écrites par une IA, sont traitées comme un
+manquement à l'intégrité intellectuelle.
+
 ## Remise
 
 Exportez le notebook en HTML, depuis la racine du dépôt (l'exportation
