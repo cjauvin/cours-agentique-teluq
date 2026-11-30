@@ -6,6 +6,7 @@ project:
   render:
     - "*.qmd"
     - "modules/**/*.qmd"
+    - "travaux/*.qmd"
 
 lang: fr
 language:
@@ -37,6 +38,7 @@ book:
         - modules/1-predire/s01.qmd
         - modules/1-predire/s02.qmd
         - modules/1-predire/s03.qmd
+        - travaux/tp1.qmd
     - part: "Module 2 — Assister"
       chapters:
         - modules/2-assister/s04.qmd

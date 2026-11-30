@@ -2792,6 +2792,9 @@ Ce laboratoire demande un vrai Python et télécharge le modèle (environ 1 Go)
 à la première exécution. Voir la [mise en route](../../mise-en-route.qmd).
 :::
 
+Le module se termine par le [TP1](../../travaux/tp1.qmd), à remettre en
+semaine 4 : trois expériences sur le même modèle, avec vos propres textes.
+
 ## Limites
 
 - Les tokeniseurs, entraînés surtout sur de l'anglais, découpent le français en

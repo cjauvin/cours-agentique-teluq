@@ -1,0 +1,116 @@
+# TP1 — Le comportement d'un vrai modèle {.unnumbered}
+
+::: {.callout-note icon=false}
+## En bref
+
+**Remise** : semaine 4 · **Poids** : 20 % · **Porte sur** : le module 1
+(semaines 1 à 3) · **Notebook** :
+[`travaux/tp1_comportement.py`](https://github.com/cjauvin/cours-agentique-teluq/blob/main/travaux/tp1_comportement.py)
+:::
+
+## Objectif
+
+Expliquer, à partir d'expériences que vous menez vous-même sur un vrai modèle,
+Qwen2.5-0.5B, comment fonctionne un grand modèle de langue et quelles limites
+en découlent. Trois questions guident le travail :
+
+| Partie | La question | Ce que vous mesurez |
+|:--|:--|:--|
+| 1. Les jetons | Que voit le modèle? | Le nombre de jetons de vos textes, en français, en anglais et en code; la surprise du modèle quand on écrit le même texte autrement (majuscules, sans accents, fautes de frappe). |
+| 2. Le contexte | Que retient-il? | Ce que le modèle gagne à voir 1, 16 ou 500 jetons de contexte; s'il retrouve une suite de jetons vue 2 000 jetons plus tôt; ce que coûte un long contexte en temps de calcul. |
+| 3. La variabilité | Que produit-il? | La probabilité qu'il donne à une bonne réponse et à une réponse plausible mais fausse; ce que donnent 50 réponses à la même question, à quatre températures. |
+| 4. Les limites | Qu'en conclure pour un agent? | Trois conséquences, chacune appuyée sur l'une de vos mesures. |
+
+Les mécanismes à mobiliser ont tous été vus : la
+[perplexité](../modules/1-predire/s01.qmd#perplexite) et les
+[stratégies de décodage](../modules/1-predire/s01.qmd#decodage) (semaine 1),
+l'[entropie croisée](../modules/1-predire/s02.qmd#entropie-croisee)
+(semaine 2), les [jetons](../modules/1-predire/s03.qmd#jetons),
+l'[auto-attention](../modules/1-predire/s03.qmd#auto-attention), le
+[prix de l'attention](../modules/1-predire/s03.qmd#prix) et la
+[surprise d'un vrai modèle](../modules/1-predire/s03.qmd#qwen) (semaine 3).
+
+## Avant de commencer
+
+Faites d'abord le [laboratoire 3](../modules/1-predire/s03.qmd#laboratoire) :
+le TP1 utilise le même modèle, que le laboratoire télécharge, et sa première
+fonction prolonge la `perplexite` que vous y avez écrite. Ouvrez ensuite le
+notebook comme les laboratoires (voir la
+[mise en route](../mise-en-route.qmd)), depuis la racine du dépôt :
+
+```bash
+uv run marimo edit travaux/tp1_comportement.py
+```
+
+Le notebook complet s'exécute en deux ou trois minutes sur un ordinateur
+portable récent.
+
+## Vos données
+
+Le notebook commence par une cellule où vous placez **vos** données :
+
+- votre **matricule**, qui fixe tous les tirages au hasard du travail;
+- un **texte en français** d'au moins 1 500 mots, écrit par des personnes
+  (domaine public, ou un texte dont vous êtes l'auteur ou l'autrice);
+- un **texte bilingue** : le même contenu en français et en anglais, d'au
+  moins 150 mots chacun;
+- au moins 30 lignes de **code source**;
+- **8 questions factuelles**, chacune avec sa bonne réponse et une réponse
+  plausible mais fausse.
+
+Vos chiffres seront donc différents de ceux des autres. C'est voulu : vos
+analyses doivent porter sur **vos** résultats, et la correction réexécute
+votre notebook pour les retrouver.
+
+## Comment répondre
+
+Chaque expérience suit le même ordre.
+
+1. **Hypothèse.** Avant d'exécuter la mesure, écrivez ce que vous attendez et
+   pourquoi. Une hypothèse fausse ne coûte aucun point : c'est l'écart entre
+   l'hypothèse et le résultat qui est intéressant à expliquer.
+2. **Mesure.** Écrivez la fonction demandée (quatre en tout, de quelques
+   lignes chacune) jusqu'à ce que ses tests passent au vert.
+3. **Explication.** Répondez aux questions qui suivent les résultats. Une
+   bonne réponse cite vos chiffres exacts, nomme le mécanisme en cause et
+   explique pourquoi il produit ce résultat. Quelques phrases précises valent
+   mieux qu'une page de généralités.
+
+Vous écrivez vos réponses directement dans le notebook, dans les cases
+prévues à cet effet (double-cliquez dessus pour les modifier).
+
+## Remise
+
+Exportez le notebook en HTML, depuis la racine du dépôt (l'exportation
+réexécute tout le notebook) :
+
+```bash
+uv run marimo export html travaux/tp1_comportement.py -o tp1.html
+```
+
+Remettez **les deux fichiers**, `tp1_comportement.py` et `tp1.html`, dans
+l'environnement d'apprentissage de la TÉLUQ, avant la fin de la semaine 4.
+
+## Grille d'évaluation
+
+Le travail est noté sur 100 points, qui comptent pour 20 % de la note finale.
+
+| Élément | Points |
+|:--|--:|
+| Les quatre fonctions (A à D) : tests visibles, et tests cachés sur d'autres entrées. Une erreur dans la fonction A n'est pas comptée de nouveau dans les fonctions qui s'en servent. | 20 |
+| Partie 1 — les jetons | 20 |
+| Partie 2 — le contexte | 20 |
+| Partie 3 — la variabilité | 20 |
+| Partie 4 — les limites pour un agent | 20 |
+
+Chacune des parties 1 à 4 est évaluée selon les mêmes critères :
+
+| Critère | Points |
+|:--|--:|
+| **Hypothèses** formulées avant la mesure et justifiées | 3 |
+| **Chiffres** exacts, tirés de votre notebook et retrouvés à la réexécution | 4 |
+| **Explication** par le bon mécanisme du cours, et pas seulement une description du résultat | 10 |
+| **Regard critique** : écarts, bruit de mesure, limites de l'expérience | 3 |
+
+À la partie 4, les « hypothèses » sont remplacées par la pertinence des
+remèdes proposés.
