@@ -80,4 +80,5 @@ format:
       - _includes/coloration.html
       - _includes/theme.html
       - _includes/liens.html
+      - _includes/annoter.html
     number-depth: 1
