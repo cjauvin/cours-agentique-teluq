@@ -300,19 +300,65 @@ anglais.
 
 Les vrais tokeniseurs suivent la même recette que notre BPE, mais sur des
 milliers de milliards de caractères de texte et de code, et ils s'arrêtent à
-une taille de vocabulaire choisie d'avance. Voici celle de quelques modèles
-connus, mesurée sur leurs tokeniseurs publics, jetons spéciaux compris.
+une taille de vocabulaire choisie d'avance. La figure [-@fig-vocabulaires]
+donne celle de quelques modèles connus, mesurée sur leurs tokeniseurs publics,
+jetons spéciaux compris.
 
-| Modèle | Année | Jetons |
-|:--|:--|--:|
-| GPT-2 | 2019 | 50 257 |
-| Llama 2, Mistral 7B | 2023 | 32 000 |
-| GPT-3.5 et GPT-4, les premiers modèles de ChatGPT | 2022–⁠2023 | 100 277 |
-| Llama 3 | 2024 | 128 256 |
-| DeepSeek-V3 | 2024 | 128 815 |
-| Qwen2.5, le modèle que nous ouvrons [plus bas](#qwen) | 2024 | 151 665 |
-| GPT-4o, o1, GPT-5, les modèles récents de ChatGPT | 2024–⁠2025 | 200 019 |
-| Gemma 3 | 2025 | 262 145 |
+::: {#fig-vocabulaires}
+
+```{=html}
+<svg class="figure-vocabulaires" viewBox="0 0 640 380" role="img"
+     aria-label="Taille du vocabulaire de quelques modèles, par ordre de sortie. GPT-2 (2019) : 50 257 jetons; GPT-3.5, GPT-4 (2022–2023) : 100 277 jetons; Llama 2, Mistral 7B (2023) : 32 000 jetons; Llama 3 (2024) : 128 256 jetons; GPT-4o, o1, GPT-5 (2024–2025) : 200 019 jetons; Qwen2.5 (2024) : 151 665 jetons; DeepSeek-V3 (2024) : 128 815 jetons; Gemma 3 (2025) : 262 145 jetons."
+     style="width:100%;max-width:640px;display:block;margin:auto;font-size:15px">
+  <g fill="currentColor" stroke="currentColor">
+    <line x1='342.2' y1='10' x2='342.2' y2='350' stroke-width='1' stroke-dasharray='3 4' opacity='0.35'/>
+    <text x='342.2' y='370' text-anchor='middle' stroke='none' font-size='13' opacity='0.7'>100 000</text>
+    <line x1='464.4' y1='10' x2='464.4' y2='350' stroke-width='1' stroke-dasharray='3 4' opacity='0.35'/>
+    <text x='464.4' y='370' text-anchor='middle' stroke='none' font-size='13' opacity='0.7'>200 000</text>
+    <line x1='220' y1='10' x2='220' y2='350' stroke-width='1' opacity='0.6'/>
+    <text x='220' y='370' text-anchor='middle' stroke='none' font-size='13' opacity='0.7'>0</text>
+    <text x='0' y='30' stroke='none' font-weight='600'>GPT-2</text>
+    <text x='0' y='47' stroke='none' font-size='13' opacity='0.7'>2019</text>
+    <rect x='220' y='21' width='61.4' height='24' rx='3' fill='#3b82f6' fill-opacity='0.35' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='287.4' y='38' stroke='none'>50 257</text>
+    <text x='0' y='72' stroke='none' font-weight='600'>GPT-3.5, GPT-4</text>
+    <text x='0' y='89' stroke='none' font-size='13' opacity='0.7'>2022–2023 · les premiers ChatGPT</text>
+    <rect x='220' y='63' width='122.6' height='24' rx='3' fill='#3b82f6' fill-opacity='0.35' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='348.6' y='80' stroke='none'>100 277</text>
+    <text x='0' y='114' stroke='none' font-weight='600'>Llama 2, Mistral 7B</text>
+    <text x='0' y='131' stroke='none' font-size='13' opacity='0.7'>2023</text>
+    <rect x='220' y='105' width='39.1' height='24' rx='3' fill='#3b82f6' fill-opacity='0.35' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='265.1' y='122' stroke='none'>32 000</text>
+    <text x='0' y='156' stroke='none' font-weight='600'>Llama 3</text>
+    <text x='0' y='173' stroke='none' font-size='13' opacity='0.7'>2024</text>
+    <rect x='220' y='147' width='156.8' height='24' rx='3' fill='#3b82f6' fill-opacity='0.35' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='382.8' y='164' stroke='none'>128 256</text>
+    <text x='0' y='198' stroke='none' font-weight='600'>GPT-4o, o1, GPT-5</text>
+    <text x='0' y='215' stroke='none' font-size='13' opacity='0.7'>2024–2025 · les ChatGPT récents</text>
+    <rect x='220' y='189' width='244.5' height='24' rx='3' fill='#3b82f6' fill-opacity='0.35' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='470.5' y='206' stroke='none'>200 019</text>
+    <text x='0' y='240' stroke='none' font-weight='600'>Qwen2.5</text>
+    <text x='0' y='257' stroke='none' font-size='13' opacity='0.7'>2024 · ouvert plus bas</text>
+    <rect x='220' y='231' width='185.4' height='24' rx='3' fill='#f59e0b' fill-opacity='0.35' stroke='#f59e0b' stroke-width='1.5'/>
+    <text x='411.4' y='248' stroke='none'>151 665</text>
+    <text x='0' y='282' stroke='none' font-weight='600'>DeepSeek-V3</text>
+    <text x='0' y='299' stroke='none' font-size='13' opacity='0.7'>2024</text>
+    <rect x='220' y='273' width='157.4' height='24' rx='3' fill='#3b82f6' fill-opacity='0.35' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='383.4' y='290' stroke='none'>128 815</text>
+    <text x='0' y='324' stroke='none' font-weight='600'>Gemma 3</text>
+    <text x='0' y='341' stroke='none' font-size='13' opacity='0.7'>2025</text>
+    <rect x='220' y='315' width='320.4' height='24' rx='3' fill='#3b82f6' fill-opacity='0.35' stroke='#3b82f6' stroke-width='1.5'/>
+    <text x='546.4' y='332' stroke='none'>262 145</text>
+  </g>
+</svg>
+```
+
+Taille du vocabulaire de quelques modèles connus, dans l'ordre de leur sortie.
+GPT-3.5 et GPT-4 sont les premiers modèles de ChatGPT; GPT-4o, o1 et GPT-5,
+les plus récents. En orange, Qwen2.5, le modèle que nous ouvrons
+[plus bas](#qwen).
+
+:::
 
 La tendance est nette : en deux ans, les vocabulaires sont passés de 32 000
 jetons (Llama 2) à plus de 250 000 (Gemma 3). Un plus grand vocabulaire découpe un même texte en
